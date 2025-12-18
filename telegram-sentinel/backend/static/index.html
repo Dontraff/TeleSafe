@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Telegram Sentinel</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body>
+    <header>
+        <h2>Telegram Sentinel</h2>
+        <p>Мониторинг активности ребёнка в Telegram</p>
+    </header>
+
+    <div class="toolbar">
+        <button id="refresh-btn">🔄 Обновить</button>
+    </div>
+
+    <nav class="tabs">
+        <button class="tab-button active" data-tab="stats">📊 Статистика</button>
+        <button class="tab-button" data-tab="contacts">👥 Контакты</button>
+        <button class="tab-button" data-tab="threats">🚨 Угрозы</button>
+        <button class="tab-button" data-tab="settings">⚙️ Настройки</button>
+    </nav>
+
+    <main>
+        <section id="stats" class="tab-panel active">
+            <div class="card hero" id="hero-card">
+                <div>
+                    <p class="muted">Текущее состояние</p>
+                    <h3 id="risk-title">Загрузка...</h3>
+                    <p id="risk-subtitle" class="muted"></p>
+                </div>
+                <div class="hero-metrics">
+                    <div>
+                        <p class="muted">Угроз за час</p>
+                        <strong id="hero-threats-hour">–</strong>
+                    </div>
+                    <div>
+                        <p class="muted">Экран, мин</p>
+                        <strong id="hero-screen-time">–</strong>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card">
+                <h3>Общая статистика</h3>
+                <div id="stats-cards" class="stats-grid"></div>
+            </div>
+            <div class="card">
+                <h3>Активность по часам</h3>
+                <div id="activity-chart" class="bar-chart"></div>
+            </div>
+            <div class="card">
+                <h3>Топ-5 контактов</h3>
+                <div id="top-contacts" class="top-list"></div>
+            </div>
+        </section>
+
+        <section id="contacts" class="tab-panel">
+            <div class="card">
+                <h3>Все контакты</h3>
+                <div id="contacts-list" class="contact-list"></div>
+            </div>
+        </section>
+
+        <section id="threats" class="tab-panel">
+            <div class="card">
+                <h3>Обнаруженные угрозы</h3>
+                <div id="threats-list" class="threat-list"></div>
+            </div>
+        </section>
+
+        <section id="settings" class="tab-panel">
+            <div class="card settings-card">
+                <h3>Настройки</h3>
+                <label class="row">
+                    <span>Мониторинг</span>
+                    <input type="checkbox" id="monitoring-toggle" checked>
+                </label>
+
+                <label class="row">
+                    <span>Чувствительность</span>
+                    <input type="range" id="sensitivity" min="1" max="100" value="50">
+                </label>
+
+                <label class="row">
+                    <span>Белый список (через запятую)</span>
+                    <input type="text" id="whitelist" placeholder="+79001234567,+77015555555">
+                </label>
+
+                <div id="ai-status"></div>
+
+                <button id="save-settings">💾 Сохранить</button>
+            </div>
+
+            <div class="card settings-card">
+                <h3>Аккаунт ребёнка</h3>
+                <p class="muted" style="margin-bottom: 15px;">
+                    Получите API ID и API HASH на 
+                    <a href="https://my.telegram.org" target="_blank" style="color: #4f9bff;">my.telegram.org</a>
+                </p>
+                <label class="row">
+                    <span>API ID</span>
+                    <input type="number" id="child-api-id" placeholder="Получить на my.telegram.org">
+                </label>
+                <label class="row">
+                    <span>API HASH</span>
+                    <input type="text" id="child-api-hash" placeholder="Получить на my.telegram.org">
+                </label>
+                <label class="row">
+                    <span>Номер ребёнка</span>
+                    <input type="text" id="child-phone" placeholder="+79991234567">
+                </label>
+                <label class="row">
+                    <span>История, сообщений</span>
+                    <input type="number" id="child-history" min="0" value="0">
+                </label>
+                <label class="row">
+                    <span>Код из SMS</span>
+                    <input type="text" id="child-code" placeholder="12345">
+                </label>
+
+                <div class="btn-row">
+                    <button id="child-save">💾 Сохранить</button>
+                    <button id="child-request">📨 Запросить код</button>
+                    <button id="child-confirm">✅ Подтвердить код</button>
+                </div>
+                <div class="btn-row">
+                    <button id="child-start">▶️ Старт</button>
+                    <button id="child-stop">⏹ Стоп</button>
+                </div>
+                <p id="child-status" style="margin-top: 15px; padding: 10px; background: rgba(255,255,255,0.05); border-radius: 5px; text-align: center;">
+                    ⏸️ Статус: не запущен
+                </p>
+            </div>
+        </section>
+    </main>
+
+    <div id="toast" class="toast hidden"></div>
+
+    <footer>
+        <small>Telegram Sentinel - Родительский контроль</small>
+    </footer>
+
+    <script src="app.js"></script>
+</body>
+</html>
+

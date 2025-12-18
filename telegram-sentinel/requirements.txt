@@ -1,0 +1,11 @@
+fastapi
+uvicorn[standard]
+pydantic
+python-multipart
+python-telegram-bot==21.4
+requests
+aiohttp
+telethon
+openai
+python-dotenv
+
