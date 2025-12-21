@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="horizontal"
+    android:gravity="center_vertical"
+    android:padding="@dimen/spacing_medium"
+    android:background="?attr/selectableItemBackground">
+
+    <View
+        android:id="@+id/iconContainer"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:background="@drawable/ic_launcher_foreground"
+        android:backgroundTint="@color/success"
+        android:layout_marginEnd="@dimen/spacing_small" />
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/tvEventTitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Событие"
+            android:textSize="@dimen/text_size_small"
+            android:textColor="@color/text_primary" />
+
+        <TextView
+            android:id="@+id/tvEventDescription"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Описание"
+            android:textSize="@dimen/text_size_tiny"
+            android:textColor="@color/text_secondary"
+            android:layout_marginTop="@dimen/spacing_tiny" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/tvEventTime"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="1ч назад"
+        android:textSize="@dimen/text_size_tiny"
+        android:textColor="@color/text_hint" />
+</LinearLayout>
+

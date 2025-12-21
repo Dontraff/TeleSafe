@@ -1,0 +1,14 @@
+[
+    {
+        "merged": "com.telesafe.sentinel.app-merged_res-34:/drawable_info_background.xml.flat",
+        "source": "com.telesafe.sentinel.app-main-36:/drawable/info_background.xml"
+    },
+    {
+        "merged": "com.telesafe.sentinel.app-merged_res-34:/drawable_status_background.xml.flat",
+        "source": "com.telesafe.sentinel.app-main-36:/drawable/status_background.xml"
+    },
+    {
+        "merged": "com.telesafe.sentinel.app-merged_res-34:/layout_activity_main.xml.flat",
+        "source": "com.telesafe.sentinel.app-main-36:/layout/activity_main.xml"
+    }
+]

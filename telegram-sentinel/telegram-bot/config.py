@@ -8,7 +8,7 @@ BACKEND_API = "http://localhost:8020"
 
 # URL мини-приложения для WebApp-кнопки (требует HTTPS у Telegram)
 # Для локальной отладки (http) кнопка WebApp отключится, пришлёт ссылку текстом.
-MINI_APP_URL = "https://sledlike-loris-sunnily.ngrok-free.dev"
+MINI_APP_URL = ""
 
 # Система защиты от угроз (автономная, без родительских уведомлений)
 
