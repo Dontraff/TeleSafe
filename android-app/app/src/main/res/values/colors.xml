@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Основные цвета из дизайна Figma -->
+    <color name="primary">#030213</color>
+    <color name="primary_foreground">#FFFFFF</color>
+    <color name="primary_dark">#030213</color>
+    <color name="accent">#E9EBEF</color>
+    <color name="accent_foreground">#030213</color>
+    
+    <!-- Фон и поверхности -->
+    <color name="background">#FFFFFF</color>
+    <color name="foreground">#030213</color>
+    <color name="surface">#F3F3F5</color>
+    <color name="surface_light">#FAFAFA</color>
+    <color name="card">#FFFFFF</color>
+    <color name="card_foreground">#030213</color>
+    
+    <!-- Вторичные цвета -->
+    <color name="secondary">#F5F5F7</color>
+    <color name="secondary_foreground">#030213</color>
+    <color name="muted">#ECECF0</color>
+    <color name="muted_foreground">#717182</color>
+    
+    <!-- Текст -->
+    <color name="text_primary">#030213</color>
+    <color name="text_secondary">#717182</color>
+    <color name="text_hint">#BDBDBD</color>
+    <color name="text_white">#FFFFFF</color>
+    
+    <!-- Статусы -->
+    <color name="error">#D4183D</color>
+    <color name="error_foreground">#FFFFFF</color>
+    <color name="success">#4CAF50</color>
+    <color name="warning">#FF9800</color>
+    <color name="info">#2196F3</color>
+    
+    <!-- Родительский контроль (из ParentDashboard) -->
+    <color name="parent_control_primary">#2563EB</color>
+    <color name="parent_control_primary_dark">#1E40AF</color>
+    <color name="parent_control_gradient_start">#2563EB</color>
+    <color name="parent_control_gradient_end">#1E40AF</color>
+    <color name="parent_control_background">#F9FAFB</color>
+    
+    <!-- Детский интерфейс (из ChildLauncher) -->
+    <color name="child_dashboard_bg_start">#A78BFA</color>
+    <color name="child_dashboard_bg_mid">#F472B6</color>
+    <color name="child_dashboard_bg_end">#60A5FA</color>
+    <color name="child_timer_gradient_start">#3B82F6</color>
+    <color name="child_timer_gradient_end">#A855F7</color>
+    <color name="child_request_gradient_start">#EC4899</color>
+    <color name="child_request_gradient_end">#A855F7</color>
+    
+    <!-- Карта и геолокация -->
+    <color name="location_marker">#2563EB</color>
+    <color name="location_status_bg">#10B981</color>
+    <color name="geofence_area">#4CAF50</color>
+    
+    <!-- Иконки приложений (из ChildLauncher) -->
+    <color name="app_youtube">#EF4444</color>
+    <color name="app_telegram">#3B82F6</color>
+    <color name="app_chrome">#FBBF24</color>
+    <color name="app_camera">#A855F7</color>
+    <color name="app_music">#EC4899</color>
+    <color name="app_books">#10B981</color>
+    <color name="app_games">#6366F1</color>
+    <color name="app_other">#F97316</color>
+    
+    <!-- Разделители и границы -->
+    <color name="border">#E5E7EB</color>
+    <color name="divider">#E5E7EB</color>
+    <color name="input_background">#F3F3F5</color>
+    <color name="switch_background">#CBCED4</color>
+    
+    <!-- Статусные индикаторы -->
+    <color name="status_online">#10B981</color>
+    <color name="status_offline">#6B7280</color>
+    <color name="status_warning">#F59E0B</color>
+    
+    <!-- Градиенты для карточек -->
+    <color name="gradient_blue_start">#3B82F6</color>
+    <color name="gradient_blue_end">#1E40AF</color>
+    <color name="gradient_purple_start">#A855F7</color>
+    <color name="gradient_purple_end">#7C3AED</color>
+</resources>
+

@@ -4,7 +4,7 @@ API_HASH = "11d3a46f950684436abb4fca0400ca99"       # получите в https:
 PHONE = "+79005716345"          # номер ребёнка, например "+79991234567"
 
 # Куда слать события
-BACKEND_API = "https://sledlike-loris-sunnily.ngrok-free.dev"
+BACKEND_API = "http://localhost:8020"
 
 # Сколько сообщений читать при старте (0 = только новые)
 HISTORY_LIMIT = 0

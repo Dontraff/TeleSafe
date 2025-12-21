@@ -7,14 +7,13 @@ BOT_TOKEN = "8062788099:AAFdoNJbeDfwG3EUWb-FY2ZL5NTQ8SqRm0c"
 # Для локальной разработки:
 LOCAL_URL = "http://localhost:8020"
 
-# Для продакшена через ngrok:
-NGROK_URL = "https://sledlike-loris-sunnily.ngrok-free.dev"
+NGROK_URL = ""
 
 # Используемый URL (замените на NGROK_URL при деплое)
-MINI_APP_URL = NGROK_URL
+MINI_APP_URL = ""
 
 # URL бэкенда (теперь тот же что и мини-приложение)
-BACKEND_API = MINI_APP_URL
+BACKEND_API = "http://localhost:8020"
 
 # Необязательный chat_id родителя для прямых оповещений
 PARENT_CHAT_ID = 1010417629

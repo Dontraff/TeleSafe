@@ -1,0 +1,21 @@
+R_DEF: Internal format may change without notice
+local
+drawable info_background
+drawable status_background
+id btnFindSession
+id btnStartMonitoring
+id btnStopMonitoring
+id locationInfo
+id sessionInfo
+id statusText
+id toolbar
+layout activity_main
+string app_name
+string find_session
+string start_monitoring
+string status_error
+string status_found
+string status_ready
+string status_searching
+string stop_monitoring
+style Theme.TeleSafe

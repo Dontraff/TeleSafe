@@ -7,7 +7,7 @@ import aiohttp
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update, WebAppInfo
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes
 
-from config import BACKEND_API, BOT_TOKEN, MINI_APP_URL
+from config import BACKEND_API, BOT_TOKEN
 
 logging.basicConfig(
     level=logging.INFO,
@@ -33,9 +33,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         [
             InlineKeyboardButton(
                 "📊 Открыть панель",
-                web_app=WebAppInfo(url=MINI_APP_URL) if MINI_APP_URL.startswith("https://") else None,
-                url=None if MINI_APP_URL.startswith("https://") else MINI_APP_URL,
-            )
+                                url=None             )
         ],
         [InlineKeyboardButton("🚨 Последние угрозы", callback_data="threats")],
         [InlineKeyboardButton("⚡ Быстрый отчёт", callback_data="quick")],
@@ -49,7 +47,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def dashboard(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    keyboard = [[InlineKeyboardButton("Открыть Mini App", web_app=WebAppInfo(url=MINI_APP_URL))]]
+    keyboard = []
     await update.message.reply_text("Панель откроется внутри Telegram.", reply_markup=InlineKeyboardMarkup(keyboard))
 
 
