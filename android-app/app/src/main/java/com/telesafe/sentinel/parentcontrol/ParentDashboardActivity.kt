@@ -23,8 +23,7 @@ import com.telesafe.sentinel.service.ApiService
 import com.telesafe.sentinel.service.LocationService
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collectLatest
-import java.text.SimpleDateFormat
-import java.util.*
+import android.os.Build
 
 class ParentDashboardActivity : AppCompatActivity() {
     
@@ -51,16 +50,22 @@ class ParentDashboardActivity : AppCompatActivity() {
     
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        binding = ActivityParentDashboardBinding.inflate(layoutInflater)
-        setContentView(binding.root)
-        
-        repository = ParentControlRepository(this, apiService, backendUrl, childDeviceId)
-        
-        setupUI()
-        setupRecyclerView()
-        checkPermissions()
-        startServices()
-        loadData()
+        try {
+            binding = ActivityParentDashboardBinding.inflate(layoutInflater)
+            setContentView(binding.root)
+            
+            repository = ParentControlRepository(this, apiService, backendUrl, childDeviceId)
+            
+            setupUI()
+            setupRecyclerView()
+            checkPermissions()
+            startServices()
+            loadData()
+        } catch (e: Exception) {
+            android.util.Log.e("ParentDashboardActivity", "Fatal error in onCreate", e)
+            android.widget.Toast.makeText(this, "Ошибка инициализации: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
+            finish()
+        }
     }
     
     private fun setupRecyclerView() {
@@ -148,11 +153,19 @@ class ParentDashboardActivity : AppCompatActivity() {
         // Запускаем главный сервис родительского контроля
         val serviceIntent = Intent(this, ParentControlService::class.java)
         serviceIntent.action = ParentControlService.ACTION_START
-        startForegroundService(serviceIntent)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(serviceIntent)
+        } else {
+            startService(serviceIntent)
+        }
         
         // Запускаем отслеживание местоположения
         val locationIntent = Intent(this, LocationTrackingService::class.java)
-        startForegroundService(locationIntent)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(locationIntent)
+        } else {
+            startService(locationIntent)
+        }
         
         // Подключаемся к LocationTrackingService
         bindService(locationIntent, object : android.content.ServiceConnection {
@@ -169,7 +182,11 @@ class ParentDashboardActivity : AppCompatActivity() {
         
         // Запускаем мониторинг Telegram
         val telegramMonitorIntent = Intent(this, com.telesafe.sentinel.parentcontrol.service.TelegramMonitorService::class.java)
-        startForegroundService(telegramMonitorIntent)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(telegramMonitorIntent)
+        } else {
+            startService(telegramMonitorIntent)
+        }
     }
     
     private fun observeLocation() {
@@ -350,9 +367,9 @@ class ParentDashboardActivity : AppCompatActivity() {
                 else -> android.R.drawable.ic_dialog_info
             }
             val iconColor = when (alert.optString("severity", "medium")) {
-                "critical", "high" -> getColor(R.color.error)
-                "medium" -> getColor(R.color.warning)
-                else -> getColor(R.color.info)
+                "critical", "high" -> ContextCompat.getColor(this@ParentDashboardActivity, R.color.error)
+                "medium" -> ContextCompat.getColor(this@ParentDashboardActivity, R.color.warning)
+                else -> ContextCompat.getColor(this@ParentDashboardActivity, R.color.info)
             }
             
             EventItem(
@@ -372,14 +389,14 @@ class ParentDashboardActivity : AppCompatActivity() {
                     title = "Прибыла в школу",
                     description = "08:15, Школа №15",
                     time = "1ч назад",
-                    iconColor = getColor(R.color.success)
+                    iconColor = ContextCompat.getColor(this@ParentDashboardActivity, R.color.success)
                 ),
                 EventItem(
                     icon = android.R.drawable.ic_menu_recent_history,
                     title = "Включено устройство",
                     description = "Доступ к приложениям разрешён",
                     time = "2ч назад",
-                    iconColor = getColor(R.color.info)
+                    iconColor = ContextCompat.getColor(this@ParentDashboardActivity, R.color.info)
                 )
             )
             eventAdapter.updateEvents(defaultEvents)

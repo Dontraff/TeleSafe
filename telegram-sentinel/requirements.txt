@@ -6,8 +6,7 @@ python-telegram-bot==21.4
 requests
 aiohttp
 telethon
-openai
 python-dotenv
-beautifulsoup4
-lxml
+PyJWT
+openai
 

@@ -1,13 +1,15 @@
 import asyncio
 import logging
 import signal
+import os
 from typing import Dict, List, Optional
 
 import aiohttp
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update, WebAppInfo
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update, WebAppInfo, MenuButtonWebApp
+from telegram.error import Conflict
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes
 
-from config import BACKEND_API, BOT_TOKEN
+from config import BACKEND_API, BOT_TOKEN, MINI_APP_URL
 
 logging.basicConfig(
     level=logging.INFO,
@@ -15,9 +17,10 @@ logging.basicConfig(
 )
 logger = logging.getLogger("telegram-sentinel-bot")
 
+_stop_event = asyncio.Event()
+
 
 async def fetch_json(session: aiohttp.ClientSession, path: str) -> Dict:
-    """Асинхронный запрос к бэкенду"""
     url = f"{BACKEND_API}{path}"
     try:
         async with session.get(url, timeout=5) as response:
@@ -29,26 +32,29 @@ async def fetch_json(session: aiohttp.ClientSession, path: str) -> Dict:
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    keyboard = [
-        [
+    mini_app_url = MINI_APP_URL
+    keyboard = []
+    if mini_app_url:
+        keyboard.append([
             InlineKeyboardButton(
                 "📊 Открыть панель",
-                                url=None             )
-        ],
+                web_app=WebAppInfo(url=mini_app_url)
+            )
+        ])
+    keyboard.extend([
         [InlineKeyboardButton("🚨 Последние угрозы", callback_data="threats")],
         [InlineKeyboardButton("⚡ Быстрый отчёт", callback_data="quick")],
-    ]
+    ])
     await update.message.reply_text(
         "Telegram Sentinel активирован!\n"
         "Система защиты от угроз запущена.\n"
-        "Используйте меню ниже.",
+        "Используйте меню ниже." + (f"\n\nWebApp URL: {mini_app_url}" if mini_app_url else ""),
         reply_markup=InlineKeyboardMarkup(keyboard),
     )
 
 
 async def dashboard(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    keyboard = []
-    await update.message.reply_text("Панель откроется внутри Telegram.", reply_markup=InlineKeyboardMarkup(keyboard))
+    await update.message.reply_text("Используйте команды из меню.")
 
 
 def format_threats(threats: List[Dict]) -> str:
@@ -102,12 +108,19 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def post_init(application: Application):
-    """Инициализация после запуска бота"""
     await application.bot.set_my_commands([
         ("start", "Приветствие и кнопки"),
         ("dashboard", "Открыть панель"),
         ("report", "Быстрый отчёт"),
     ])
+    if MINI_APP_URL:
+        try:
+            await application.bot.set_chat_menu_button(
+                menu_button=MenuButtonWebApp(text="📊 TeleSafe", web_app=WebAppInfo(url=MINI_APP_URL))
+            )
+            logger.info("Menu button WebApp URL set to: %s", MINI_APP_URL)
+        except Exception as e:
+            logger.warning("Failed to set menu button: %s", e)
     logger.info("Бот инициализирован и готов к работе")
 
 
@@ -116,55 +129,48 @@ async def report_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 def handle_shutdown(signum, frame, app, loop):
-    """Обработчик сигналов завершения"""
     logger.info(f"Получен сигнал {signum}, завершаю бота...")
-
-    # Создаем задачу для корректного завершения
     async def shutdown():
         if app.updater and app.updater.running:
             await app.updater.stop()
         await app.stop()
         await app.shutdown()
         logger.info("Бот корректно завершен")
-
-    # Запускаем завершение и останавливаем loop
     asyncio.run_coroutine_threadsafe(shutdown(), loop)
     loop.call_soon_threadsafe(loop.stop)
 
 
 async def main():
-    """Основная функция запуска бота"""
-    # Создаем приложение
     app = Application.builder().token(BOT_TOKEN).post_init(post_init).build()
-
-    # Добавляем обработчики
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("dashboard", dashboard))
     app.add_handler(CommandHandler("report", report_command))
     app.add_handler(CallbackQueryHandler(handle_callback))
-
     try:
-        # Запускаем бота
         await app.initialize()
         await app.start()
-
         logger.info("Бот запущен, начинаю polling...")
-
-        # Запускаем polling в отдельной задаче
+        async def on_error(update: object, context: ContextTypes.DEFAULT_TYPE):
+            err = getattr(context, "error", None)
+            if isinstance(err, Conflict):
+                logger.error("409 Conflict: бот уже запущен где-то ещё. Остановите другие экземпляры и перезапустите.")
+                _stop_event.set()
+        app.add_error_handler(on_error)
         updater = app.updater
         if updater:
-            await updater.start_polling()
-
-        # Ждем бесконечно (до прерывания)
-        while True:
-            await asyncio.sleep(3600)  # Спим час и проверяем
-
+            try:
+                await updater.start_polling()
+            except Conflict:
+                logger.error("409 Conflict: бот уже запущен где-то ещё. Остановите другие экземпляры и перезапустите.")
+                return
+        while not _stop_event.is_set():
+            await asyncio.sleep(1)
+        return
     except asyncio.CancelledError:
         logger.info("Получен запрос на отмену")
     except KeyboardInterrupt:
         logger.info("Получен Ctrl+C")
     finally:
-        # Корректное завершение
         logger.info("Завершаю бота...")
         try:
             if updater and updater.running:
@@ -178,7 +184,6 @@ async def main():
 
 if __name__ == "__main__":
     try:
-        # Запускаем главную функцию
         asyncio.run(main())
     except KeyboardInterrupt:
         logger.info("Программа завершена пользователем")

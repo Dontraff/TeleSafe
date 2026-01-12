@@ -205,7 +205,7 @@ class TimeLimitEnforcerService : Service() {
     private fun getTotalUsageToday(): Long {
         // Получаем общее время использования за сегодня
         // Интеграция с AppUsageTrackerService
-        return appUsageTracker?.getTotalUsageToday()?.value ?: 0L
+        return appUsageTracker?.getTotalUsageToday() ?: 0L
     }
 
     private fun getAppUsage(packageName: String): Long {

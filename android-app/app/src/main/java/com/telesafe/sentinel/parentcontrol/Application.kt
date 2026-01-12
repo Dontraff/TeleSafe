@@ -1,34 +1,19 @@
 package com.telesafe.sentinel
 
 import android.app.Application
-import androidx.work.Constraints
-import androidx.work.NetworkType
-import androidx.work.PeriodicWorkRequestBuilder
-import androidx.work.WorkManager
-import com.telesafe.sentinel.parentcontrol.service.DataSyncWorker
-import java.util.concurrent.TimeUnit
+import android.util.Log
 
 class TelesafeApplication : Application() {
     
     override fun onCreate() {
         super.onCreate()
         
-        // Настраиваем периодическую синхронизацию данных
-        setupDataSync()
-    }
-    
-    private fun setupDataSync() {
-        val constraints = Constraints.Builder()
-            .setRequiredNetworkType(NetworkType.CONNECTED)
-            .build()
-        
-        val syncWorkRequest = PeriodicWorkRequestBuilder<DataSyncWorker>(
-            15, TimeUnit.MINUTES
-        )
-            .setConstraints(constraints)
-            .build()
-        
-        WorkManager.getInstance(this).enqueue(syncWorkRequest)
+        try {
+            // Инициализация приложения
+            Log.d("TelesafeApplication", "Application started")
+        } catch (e: Exception) {
+            Log.e("TelesafeApplication", "Error in onCreate", e)
+        }
     }
 }
 

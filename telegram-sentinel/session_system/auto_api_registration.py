@@ -5,7 +5,10 @@ import asyncio
 import aiohttp
 import re
 from typing import Optional, Dict
-from bs4 import BeautifulSoup
+try:
+    from bs4 import BeautifulSoup  # optional dependency
+except Exception:
+    BeautifulSoup = None
 
 
 class AutoApiRegistration:
@@ -37,6 +40,9 @@ class AutoApiRegistration:
         Returns:
             bool: True если код отправлен
         """
+        if BeautifulSoup is None:
+            print("AutoApiRegistration: beautifulsoup4 не установлен. Установите: pip install beautifulsoup4")
+            return False
         try:
             # Получаем страницу авторизации
             async with self.session.get(f"{self.BASE_URL}/auth") as resp:

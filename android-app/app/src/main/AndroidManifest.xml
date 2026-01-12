@@ -8,32 +8,19 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     
-    <!-- Геолокация -->
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
-    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-    
     <!-- Фоновый сервис -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
-    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     
     <!-- Для доступа к файлам приложения (Android 11+) -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
         tools:ignore="ScopedStorage" />
-    
-    <!-- Родительский контроль -->
-    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" 
-        tools:ignore="ProtectedPermissions" />
-    <uses-permission android:name="android.permission.BIND_ACCESSIBILITY_SERVICE" />
-    <uses-permission android:name="android.permission.BIND_DEVICE_ADMIN" />
-    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <application
-        android:name=".TelesafeApplication"
         android:allowBackup="true"
-        android:icon="@mipmap/ic_launcher"
+        android:icon="@drawable/ic_launcher"
         android:label="@string/app_name"
-        android:roundIcon="@mipmap/ic_launcher_round"
+        android:roundIcon="@drawable/ic_launcher"
         android:supportsRtl="true"
         android:theme="@style/Theme.TeleSafe"
         android:usesCleartextTraffic="true"
@@ -49,85 +36,12 @@
             </intent-filter>
         </activity>
         
-        <!-- Родительский контроль -->
-        <activity
-            android:name=".parentcontrol.ParentDashboardActivity"
-            android:exported="false"
-            android:theme="@style/Theme.ParentControl" />
-        
-        <activity
-            android:name=".parentcontrol.ChildLauncherActivity"
-            android:exported="false"
-            android:theme="@style/Theme.ChildDashboard"
-            android:launchMode="singleTask" />
-        
-        <activity
-            android:name=".parentcontrol.ChildProfileActivity"
-            android:exported="false"
-            android:theme="@style/Theme.ParentControl" />
-        
-        <activity
-            android:name=".parentcontrol.RulesSettingsActivity"
-            android:exported="false"
-            android:theme="@style/Theme.ParentControl" />
-        
-        <activity
-            android:name=".parentcontrol.LockScreenActivity"
-            android:exported="false"
-            android:theme="@style/Theme.ChildDashboard"
-            android:launchMode="singleTask"
-            android:screenOrientation="portrait" />
-        
-        <activity
-            android:name=".parentcontrol.NotificationsActivity"
-            android:exported="false"
-            android:theme="@style/Theme.ParentControl" />
-        
-        <!-- Сервис для фонового мониторинга -->
+        <!-- Сервис для фонового мониторинга Telegram -->
         <service
             android:name=".service.TelegramMonitorService"
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
-        
-        <!-- Сервис мониторинга Telegram для родительского контроля -->
-        <service
-            android:name=".parentcontrol.service.TelegramMonitorService"
-            android:enabled="true"
-            android:exported="false"
-            android:foregroundServiceType="dataSync" />
-        
-        <!-- Сервисы родительского контроля -->
-        <service
-            android:name=".parentcontrol.service.ParentControlService"
-            android:enabled="true"
-            android:exported="false"
-            android:foregroundServiceType="location" />
-        
-        <service
-            android:name=".parentcontrol.service.LocationTrackingService"
-            android:enabled="true"
-            android:exported="false"
-            android:foregroundServiceType="location" />
-        
-        <service
-            android:name=".parentcontrol.service.AppUsageTrackerService"
-            android:enabled="true"
-            android:exported="false"
-            android:foregroundServiceType="dataSync" />
-        
-        <service
-            android:name=".parentcontrol.service.TimeLimitEnforcerService"
-            android:enabled="true"
-            android:exported="false"
-            android:foregroundServiceType="dataSync" />
-        
-        <!-- BroadcastReceiver для геозон -->
-        <receiver
-            android:name=".parentcontrol.service.GeofenceBroadcastReceiver"
-            android:enabled="true"
-            android:exported="false" />
     </application>
 
 </manifest>
-

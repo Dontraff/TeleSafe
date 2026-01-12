@@ -2,4 +2,8 @@ fastapi
 uvicorn[standard]
 pydantic
 python-multipart
+PyJWT
+requests
+python-dotenv
+openai
 

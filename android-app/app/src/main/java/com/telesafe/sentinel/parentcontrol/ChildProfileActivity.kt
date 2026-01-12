@@ -27,11 +27,17 @@ class ChildProfileActivity : AppCompatActivity() {
     
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        binding = ActivityChildProfileBinding.inflate(layoutInflater)
-        setContentView(binding.root)
-        
-        setupUI()
-        loadData()
+        try {
+            binding = ActivityChildProfileBinding.inflate(layoutInflater)
+            setContentView(binding.root)
+            
+            setupUI()
+            loadData()
+        } catch (e: Exception) {
+            android.util.Log.e("ChildProfileActivity", "Fatal error in onCreate", e)
+            android.widget.Toast.makeText(this, "Ошибка инициализации: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
+            finish()
+        }
     }
     
     private fun setupUI() {

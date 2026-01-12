@@ -31,11 +31,17 @@ class RulesSettingsActivity : AppCompatActivity() {
     
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        binding = ActivityRulesSettingsBinding.inflate(layoutInflater)
-        setContentView(binding.root)
-        
-        setupUI()
-        loadSettings()
+        try {
+            binding = ActivityRulesSettingsBinding.inflate(layoutInflater)
+            setContentView(binding.root)
+            
+            setupUI()
+            loadSettings()
+        } catch (e: Exception) {
+            android.util.Log.e("RulesSettingsActivity", "Fatal error in onCreate", e)
+            android.widget.Toast.makeText(this, "Ошибка инициализации: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
+            finish()
+        }
     }
     
     private fun setupUI() {

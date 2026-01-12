@@ -10,9 +10,12 @@ import sqlite3
 from pathlib import Path
 from typing import Dict, List, Set, Tuple, Optional
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request, HTTPException, Depends
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel
+import httpx
+import jwt
 
 # AI analyzer (опционально)
 try:
@@ -32,6 +35,11 @@ SUSPICIOUS_GROUPS = {"Быстрые деньги", "Криптоинвести�
 FORCE_ALERT_ON_MESSAGE = True  # тестовый режим: каждое сообщение = угроза
 ROOT = Path(__file__).resolve().parent
 FORWARDER_PATH = ROOT / "forwarder" / "forwarder.py"
+
+# Настройки для проверки подписки
+LANDING_API_URL = os.getenv("LANDING_API_URL", "http://localhost:5000/api")
+JWT_SECRET = os.getenv("JWT_SECRET", "change-this-secret-key")
+security = HTTPBearer(auto_error=False)
 
 app = FastAPI(title="Telegram Sentinel API")
 app.add_middleware(
@@ -885,7 +893,10 @@ async def child_request_code():
 # ========== API для родительского контроля ==========
 
 @app.get("/api/parent-control/settings")
-async def get_parent_control_settings(child_device_id: str):
+async def get_parent_control_settings(
+    child_device_id: str,
+    features: Dict = Depends(require_feature("parent_control"))
+):
     """Получить настройки родительского контроля"""
     cur = conn.cursor()
     cur.execute(
@@ -929,7 +940,10 @@ async def get_parent_control_settings(child_device_id: str):
 
 
 @app.post("/api/parent-control/settings")
-async def update_parent_control_settings(payload: Dict):
+async def update_parent_control_settings(
+    payload: Dict,
+    features: Dict = Depends(require_feature("parent_control"))
+):
     """Обновить настройки родительского контроля"""
     cur = conn.cursor()
     
@@ -998,7 +1012,10 @@ async def update_parent_control_settings(payload: Dict):
 
 
 @app.post("/api/parent-control/location")
-async def send_location(payload: Dict):
+async def send_location(
+    payload: Dict,
+    features: Dict = Depends(require_feature("location_tracking"))
+):
     """Отправить текущее местоположение"""
     cur = conn.cursor()
     
@@ -1264,7 +1281,10 @@ async def get_blocked_apps(child_device_id: str):
 
 
 @app.post("/api/parent-control/blocked-apps")
-async def add_blocked_app(payload: Dict):
+async def add_blocked_app(
+    payload: Dict,
+    features: Dict = Depends(require_feature("app_blocking"))
+):
     """Добавить приложение в список заблокированных"""
     cur = conn.cursor()
     child_device_id = payload.get("child_device_id")
@@ -1732,7 +1752,10 @@ async def auto_register_app(payload: Dict):
 
 
 @app.post("/api/ingest")
-async def ingest_message(payload: IngestMessage):
+async def ingest_message(
+    payload: IngestMessage,
+    features: Dict = Depends(require_feature("ai_analysis"))
+):
     """Приём реальных сообщений от forwarder (MTProto)."""
     cur = conn.cursor()
     ts = payload.timestamp

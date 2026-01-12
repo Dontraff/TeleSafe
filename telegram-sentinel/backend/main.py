@@ -10,28 +10,59 @@ import sqlite3
 from pathlib import Path
 from typing import Dict, List, Set, Tuple, Optional
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+import hmac
+import hashlib
+import urllib.parse
+import time
+import jwt
 
-# AI analyzer (опционально)
 try:
     from ai_analyzer import get_analyzer
     AI_AVAILABLE = True
 except ImportError:
     AI_AVAILABLE = False
     get_analyzer = None
-
-# --- Constants & demo data -------------------------------------------------
 DB_PATH = "database.db"
-HOURLY_ACTIVITY = [0, 0, 1, 2, 0, 1, 5, 10, 15, 20, 25, 30, 25, 20, 15, 20, 25, 30, 35, 40, 35, 30, 20, 10]
 SUSPICIOUS_WORDS = ["crypto", "bitcoin", "scheme", "free", "airdrop", "1xbet", "btc", "usdt", "бесплатно"]
 DANGEROUS_EXTS = [".apk", ".exe", ".bat"]
 HIGH_RISK_COUNTRIES = {"Казахстан", "Беларусь", "Кыргызстан"}
 SUSPICIOUS_GROUPS = {"Быстрые деньги", "Криптоинвестиции", "Знакомства 18+"}
-FORCE_ALERT_ON_MESSAGE = True  # тестовый режим: каждое сообщение = угроза
 ROOT = Path(__file__).resolve().parent.parent
 FORWARDER_PATH = ROOT / "forwarder" / "forwarder.py"
+
+BOT_TOKEN = os.getenv("BOT_TOKEN", "")
+if not BOT_TOKEN:
+    try:
+        bot_cfg_path = (Path(__file__).resolve().parent.parent / "telegram-bot" / "config.py")
+        cfg_text = bot_cfg_path.read_text(encoding="utf-8", errors="ignore")
+        import re
+        m = re.search(r'^\s*BOT_TOKEN\s*=\s*"(.*?)"\s*$', cfg_text, flags=re.MULTILINE)
+        if m:
+            BOT_TOKEN = m.group(1)
+    except Exception:
+        pass
+JWT_SECRET = os.getenv("JWT_SECRET", "change-this-secret-key-in-production")
+OFFICIAL_KEYS = {
+    'android': {
+        'api_id': 4,
+        'api_hash': '014b35b6184100b085b0d0572f9b5103'
+    },
+    'ios': {
+        'api_id': 1,
+        'api_hash': 'b6f154c470c6e7c6d2c7c5b9c7e7c9b5'
+    },
+    'desktop': {
+        'api_id': 2040,
+        'api_hash': 'b18441a1ff607e10a989891a5462e627'
+    },
+    'web': {
+        'api_id': 2040,
+        'api_hash': 'b18441a1ff607e10a989891a5462e627'
+    }
+}
 
 app = FastAPI(title="Telegram Sentinel API")
 app.add_middleware(
@@ -48,9 +79,8 @@ conn.row_factory = sqlite3.Row
 
 class Settings(BaseModel):
     monitoring_enabled: bool = True
-    sensitivity: int = 60  # 0-100: порог попадания в danger
+    sensitivity: int = 60
     whitelist: List[str] = []
-    # openai_api_key читается только из .env, не из БД
 
 
 class IngestMessage(BaseModel):
@@ -74,7 +104,6 @@ active_websockets: Set[WebSocket] = set()
 forwarder_proc: Optional[subprocess.Popen] = None
 
 
-# --- Helpers ---------------------------------------------------------------
 def ensure_column(table: str, column: str, ddl: str) -> None:
     cur = conn.cursor()
     cur.execute(f"PRAGMA table_info({table})")
@@ -86,6 +115,35 @@ def ensure_column(table: str, column: str, ddl: str) -> None:
 
 def dict_from_row(row: sqlite3.Row) -> Dict:
     return {k: row[k] for k in row.keys()}
+
+
+def detect_platform_from_request(request: Request) -> str:
+    """
+    Автоматическое определение платформы из User-Agent или заголовков
+    """
+    user_agent = request.headers.get("user-agent", "").lower()
+    
+    # Проверяем Telegram WebApp platform (если доступен)
+    platform_header = request.headers.get("x-platform", "").lower()
+    if platform_header in OFFICIAL_KEYS:
+        return platform_header
+    
+    # Определяем по User-Agent
+    if "android" in user_agent:
+        return "android"
+    elif "iphone" in user_agent or "ipad" in user_agent or "ios" in user_agent:
+        return "ios"
+    elif "windows" in user_agent or "mac" in user_agent or "linux" in user_agent:
+        return "desktop"
+    elif "web" in user_agent or "chrome" in user_agent or "firefox" in user_agent or "safari" in user_agent:
+        return "web"
+    else:
+        # По умолчанию Android (самый распространенный)
+        return "android"
+
+
+def get_keys_for_platform(platform: str) -> Dict:
+    return OFFICIAL_KEYS.get(platform, OFFICIAL_KEYS['android'])
 
 
 def current_settings() -> Settings:
@@ -110,7 +168,6 @@ def current_child_config() -> Dict:
     return dict_from_row(row)
 
 
-# --- Detection logic -------------------------------------------------------
 def check_phone(phone: str) -> Tuple[int, List[str]]:
     score = 0
     reasons = []
@@ -208,54 +265,26 @@ def check_group_behavior(contact: Dict) -> Tuple[Tuple[int, List[str]], Tuple[in
 
 
 def calculate_threat(contact: Dict, sensitivity: int) -> Dict:
-    score = 0
-    signals: List[str] = []
+    if contact.get("status") == "blocked":
+        return {"threat_score": int(contact.get("threat_score") or 0), "status": "blocked", "signals": ["контакт заблокирован"]}
 
-    def coerce_dt(val):
-        if isinstance(val, datetime):
-            return val
-        if not val:
-            return None
-        try:
-            return datetime.fromisoformat(str(val))
-        except Exception:
-            return None
+    if not AI_AVAILABLE or not get_analyzer:
+        return {
+            "threat_score": 0,
+            "status": "unknown",
+            "signals": ["AI анализатор недоступен (установите зависимость openai и задайте OPENAI_API_KEY)"],
+        }
 
-    phone_score, phone_r = check_phone(contact.get("phone", ""))
-    country_score, country_r = check_country(contact.get("country", ""))
-    time_score, time_r = check_time(coerce_dt(contact.get("last_message_time")))
-    file_score, file_r = check_file(contact.get("last_file", ""))
-    text_score, text_r = check_text(contact.get("last_message_text", ""))
+    api_key = os.getenv("OPENAI_API_KEY")
+    if not api_key:
+        return {"threat_score": 0, "status": "unknown", "signals": ["OPENAI_API_KEY не настроен"]}
 
-    for val, bucket in (
-        (phone_score, phone_r),
-        (country_score, country_r),
-        (time_score, time_r),
-        (file_score, file_r),
-        (text_score, text_r),
-        *check_graph(contact),
-        *check_group_behavior(contact),
-    ):
-        score += val
-        signals.extend(bucket)
+    analyzer = get_analyzer(api_key=api_key)
+    ai_result = analyzer.analyze_interaction(contact)
+    if not ai_result:
+        return {"threat_score": 0, "status": "unknown", "signals": ["ошибка AI анализа (нет результата)"]}
 
-    # AI анализ (дополняет правила) - ключ читается только из .env
-    ai_analysis = None
-    ai_score = 0
-    if AI_AVAILABLE and get_analyzer:
-        api_key = os.getenv("OPENAI_API_KEY")
-        if api_key:
-            analyzer = get_analyzer(api_key=api_key)
-            message_text = contact.get("last_message_text", "")
-            if message_text:
-                ai_result = analyzer.analyze_message(message_text, contact)
-                if ai_result:
-                    ai_analysis = ai_result
-                    ai_score = ai_result.get("score", 0)
-
-    # Итоговый score = максимум из правил и AI
-    final_score = max(score, ai_score)
-    final_score = min(100, final_score)
+    final_score = min(100, max(0, int(ai_result.get("score", 0))))
 
     danger_threshold = max(30, min(100, sensitivity))
     warning_threshold = max(10, danger_threshold - 25)
@@ -266,17 +295,21 @@ def calculate_threat(contact: Dict, sensitivity: int) -> Dict:
     else:
         status = "safe"
 
-    # respect manual blocks
-    if contact.get("status") == "blocked":
-        status = "blocked"
+    signals: List[str] = []
+    explanation = (ai_result.get("explanation") or "").strip()
+    if explanation:
+        signals.append(explanation)
+    risk_factors = ai_result.get("risk_factors") or []
+    if isinstance(risk_factors, list):
+        for rf in risk_factors:
+            if rf and isinstance(rf, str):
+                signals.append(rf.strip())
 
     result = {"threat_score": final_score, "status": status, "signals": signals}
-    if ai_analysis:
-        result["ai_analysis"] = ai_analysis
+    result["ai_analysis"] = ai_result
     return result
 
 
-# --- DB bootstrap ----------------------------------------------------------
 def init_db() -> None:
     cur = conn.cursor()
     cur.execute(
@@ -362,115 +395,6 @@ def init_db() -> None:
     ensure_column("contacts", "tg_id", "TEXT")
     ensure_column("child_config", "history_limit", "INTEGER DEFAULT 0")
 
-    cur.execute("SELECT COUNT(*) AS cnt FROM contacts")
-    if cur.fetchone()["cnt"] == 0:
-        seed_contacts = [
-            {
-                "name": "Друг",
-                "phone": "+7 900 123-45-67",
-                "country": "Россия",
-                "account_age_days": 365,
-                "status": "safe",
-                "reason": None,
-                "last_message_time": datetime.now() - timedelta(hours=2),
-                "last_file": "",
-                "last_message_text": "До встречи вечером!",
-                "messages_today": 24,
-                "common_chats": 3,
-                "is_mutual_contact": 1,
-                "suspicious_groups": json.dumps([]),
-            },
-            {
-                "name": "CryptoGuy",
-                "phone": "+7701 555-55-55",
-                "country": "Казахстан",
-                "account_age_days": 20,
-                "status": "danger",
-                "reason": "Отправлен .apk файл",
-                "last_message_time": datetime.now() - timedelta(hours=10),
-                "last_file": "wallet.apk",
-                "last_message_text": "Установи apk и получишь 100 usdt",
-                "messages_today": 14,
-                "common_chats": 1,
-                "is_mutual_contact": 0,
-                "suspicious_groups": json.dumps(["Криптоинвестиции"]),
-                "repeat_broadcast": 1,
-                "first_message_ad": 1,
-            },
-            {
-                "name": "NightOwl",
-                "phone": "+7 921 111-22-33",
-                "country": "Россия",
-                "account_age_days": 120,
-                "status": "warning",
-                "reason": "Пишет в 3:00 ночи",
-                "last_message_time": datetime.now().replace(hour=3, minute=15),
-                "last_file": "",
-                "last_message_text": "Ты ещё не спишь?",
-                "messages_today": 9,
-                "common_chats": 0,
-                "is_mutual_contact": 1,
-                "suspicious_groups": json.dumps(["Знакомства 18+"]),
-                "adds_without_consent": 1,
-            },
-            {
-                "name": "Support RU",
-                "phone": "+7 495 000-00-00",
-                "country": "Россия",
-                "account_age_days": 720,
-                "status": "safe",
-                "reason": None,
-                "last_message_time": datetime.now() - timedelta(hours=6),
-                "last_file": "",
-                "last_message_text": "Ваш заказ отправлен",
-                "messages_today": 5,
-                "common_chats": 4,
-                "is_mutual_contact": 1,
-                "suspicious_groups": json.dumps([]),
-            },
-        ]
-        for contact in seed_contacts:
-            threat = calculate_threat(contact, sensitivity=60)
-            contact["threat_score"] = threat["threat_score"]
-            cur.execute(
-                """
-                INSERT INTO contacts (name, phone, country, account_age_days, threat_score, status, reason, last_message_time, last_file, last_message_text, messages_today,
-                                      common_chats, is_mutual_contact, suspicious_groups, repeat_broadcast, adds_without_consent, first_message_ad, leaves_after_post)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    contact["name"],
-                    contact["phone"],
-                    contact["country"],
-                    contact["account_age_days"],
-                    contact["threat_score"],
-                    contact["status"],
-                    contact["reason"],
-                    contact["last_message_time"],
-                    contact["last_file"],
-                    contact["last_message_text"],
-                    contact["messages_today"],
-                    contact.get("common_chats", 0),
-                    contact.get("is_mutual_contact", 1),
-                    contact.get("suspicious_groups"),
-                    contact.get("repeat_broadcast", 0),
-                    contact.get("adds_without_consent", 0),
-                    contact.get("first_message_ad", 0),
-                    contact.get("leaves_after_post", 0),
-                ),
-            )
-        conn.commit()
-
-    cur.execute("SELECT COUNT(*) AS cnt FROM threats")
-    if cur.fetchone()["cnt"] == 0:
-        cur.execute(
-            """
-            INSERT INTO threats (contact_id, contact_name, reason, created_at)
-            SELECT id, name, COALESCE(reason, 'Высокий риск'), ? FROM contacts WHERE status IN ('warning', 'danger')
-            """,
-            (datetime.now(),),
-        )
-        conn.commit()
 
     cur.execute("SELECT COUNT(*) AS cnt FROM settings")
     if cur.fetchone()["cnt"] == 0:
@@ -487,18 +411,8 @@ def init_db() -> None:
         )
         conn.commit()
 
-    cur.execute("SELECT COUNT(*) AS cnt FROM messages")
-    if cur.fetchone()["cnt"] == 0:
-        now = datetime.now().replace(minute=0, second=0, microsecond=0)
-        message_rows = []
-        for hour, count in enumerate(HOURLY_ACTIVITY):
-            for _ in range(max(1, count // 5)):
-                message_rows.append((None, now.replace(hour=hour)))
-        cur.executemany("INSERT INTO messages (contact_id, sent_at) VALUES (?, ?)", message_rows)
-        conn.commit()
 
 
-# --- Alerting --------------------------------------------------------------
 async def broadcast_alert(payload: Dict) -> None:
     living = set()
     for ws in list(active_websockets):
@@ -524,7 +438,6 @@ async def add_threat(contact_id: int, contact_name: str, reason: str) -> Dict:
     return threat
 
 
-# --- API endpoints ---------------------------------------------------------
 @app.get("/api/stats")
 async def get_stats():
     cur = conn.cursor()
@@ -544,15 +457,23 @@ async def get_stats():
     cur.execute("SELECT COUNT(*) AS cnt FROM contacts WHERE status = 'blocked'")
     blocked_count = cur.fetchone()["cnt"]
 
-    # Risk level heuristic
     if threats_today >= 5 or threats_last_hour >= 2:
         risk_level = "high"
     elif threats_today >= 2:
         risk_level = "medium"
     else:
         risk_level = "low"
+    hourly_activity = [0] * 24
+    cur.execute(
+        "SELECT strftime('%H', sent_at) AS hh, COUNT(*) AS cnt FROM messages WHERE sent_at >= ? GROUP BY hh",
+        (today_start,),
+    )
+    for row in cur.fetchall():
+        try:
+            hourly_activity[int(row["hh"])] = row["cnt"]
+        except Exception:
+            continue
 
-    # Top contacts by risk for the dashboard
     contacts = await get_contacts()
     top_contacts = contacts[:5]
 
@@ -564,15 +485,13 @@ async def get_stats():
         "blocked_count": blocked_count,
         "risk_level": risk_level,
         "hours": list(range(24)),
-        "hourly_activity": HOURLY_ACTIVITY,
+        "hourly_activity": hourly_activity,
         "top_contacts": top_contacts,
-        "screen_time_minutes": sum(HOURLY_ACTIVITY) * 2,
     }
 
 
 @app.get("/api/contacts")
 async def get_contacts():
-    settings = current_settings()
     cur = conn.cursor()
     cur.execute(
         """
@@ -585,18 +504,26 @@ async def get_contacts():
     contacts = []
     for row in cur.fetchall():
         base = dict_from_row(row)
-        threat = calculate_threat(base, sensitivity=settings.sensitivity)
-        base["threat_score"] = threat["threat_score"]
-        base["status"] = threat["status"]
-        base["signals"] = threat["signals"]
+        base["signals"] = [base["reason"]] if base.get("reason") else []
         contacts.append(base)
-    contacts.sort(key=lambda c: c["threat_score"], reverse=True)
     return contacts
 
 
 @app.get("/api/activity")
 async def get_activity():
-    return {"hours": list(range(24)), "counts": HOURLY_ACTIVITY}
+    cur = conn.cursor()
+    today_start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+    counts = [0] * 24
+    cur.execute(
+        "SELECT strftime('%H', sent_at) AS hh, COUNT(*) AS cnt FROM messages WHERE sent_at >= ? GROUP BY hh",
+        (today_start,),
+    )
+    for row in cur.fetchall():
+        try:
+            counts[int(row["hh"])] = row["cnt"]
+        except Exception:
+            continue
+    return {"hours": list(range(24)), "counts": counts}
 
 
 @app.get("/api/threats")
@@ -622,7 +549,6 @@ async def block_contact(contact_id: int):
     return {"status": "blocked", "contact_id": contact_id, "alert": threat}
 
 
-# --- Forwarder process control ----------------------------------------------
 forwarder_proc: Optional[subprocess.Popen] = None
 
 
@@ -684,21 +610,14 @@ async def ai_status():
         "client_ready": False,
         "message": ""
     }
-    
-    # Проверка библиотеки
     if not AI_AVAILABLE:
         status["message"] = "Библиотека openai не установлена. Установите: pip install openai python-dotenv"
         return status
-    
-    # Проверка ключа
     api_key = os.getenv("OPENAI_API_KEY")
     if not api_key or api_key == "sk-your-key-here":
         status["message"] = "OPENAI_API_KEY не настроен. Создайте файл backend/.env с ключом"
         return status
-    
     status["key_configured"] = True
-    
-    # Проверка клиента
     try:
         analyzer = get_analyzer(api_key=api_key)
         if analyzer.client:
@@ -741,17 +660,13 @@ async def set_child_config(payload: Dict):
     cur = conn.cursor()
     cur.execute(
         """
-        INSERT INTO child_config (id, api_id, api_hash, phone, history_limit)
-        VALUES (1, ?, ?, ?, ?)
+        INSERT INTO child_config (id, phone, history_limit)
+        VALUES (1, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
-            api_id=excluded.api_id,
-            api_hash=excluded.api_hash,
             phone=excluded.phone,
             history_limit=excluded.history_limit
         """,
         (
-            payload.get("api_id"),
-            payload.get("api_hash"),
             payload.get("phone"),
             payload.get("history_limit", 0),
         ),
@@ -761,16 +676,43 @@ async def set_child_config(payload: Dict):
 
 
 @app.post("/api/child/request_code")
-async def child_request_code():
+async def child_request_code(request: Request):
+    platform = detect_platform_from_request(request)
+    keys = get_keys_for_platform(platform)
+    
+    # Сохраняем ключи в БД
+    cur = conn.cursor()
+    cur.execute(
+        "UPDATE child_config SET api_id = ?, api_hash = ? WHERE id = 1",
+        (keys['api_id'], keys['api_hash'])
+    )
+    conn.commit()
+    
+    # Проверяем наличие номера телефона
+    cfg = current_child_config()
+    if not cfg.get("phone"):
+        raise HTTPException(status_code=400, detail="Номер телефона не указан. Сначала сохраните настройки.")
+    
     msg = start_forwarder("request_code")
-    return {"ok": True, "message": msg}
+    return {"ok": True, "message": msg, "platform": platform}
 
 
 @app.post("/api/child/confirm_code")
-async def child_confirm_code(body: Dict):
+async def child_confirm_code(body: Dict, request: Request):
     code = body.get("code")
     if not code:
         return {"ok": False, "error": "code required"}
+    cfg = current_child_config()
+    if not cfg.get("api_id") or not cfg.get("api_hash"):
+        platform = detect_platform_from_request(request)
+        keys = get_keys_for_platform(platform)
+        cur = conn.cursor()
+        cur.execute(
+            "UPDATE child_config SET api_id = ?, api_hash = ? WHERE id = 1",
+            (keys['api_id'], keys['api_hash'])
+        )
+        conn.commit()
+    
     msg = start_forwarder("code", code=str(code))
     return {"ok": True, "message": msg}
 
@@ -794,11 +736,8 @@ async def child_status():
 
 @app.post("/api/ingest")
 async def ingest_message(payload: IngestMessage):
-    """Приём реальных сообщений от forwarder (MTProto)."""
     cur = conn.cursor()
     ts = payload.timestamp
-
-    # ищем контакт по tg_id, потом по телефону, потом по имени
     row = None
     if payload.peer_id:
         cur.execute("SELECT * FROM contacts WHERE tg_id = ? LIMIT 1", (payload.peer_id,))
@@ -809,12 +748,10 @@ async def ingest_message(payload: IngestMessage):
     if not row and payload.name:
         cur.execute("SELECT * FROM contacts WHERE name = ? LIMIT 1", (payload.name,))
         row = cur.fetchone()
-
     if row:
         contact_id = row["id"]
         contact = dict_from_row(row)
     else:
-        # создаём новый контакт
         cur.execute(
             """
             INSERT INTO contacts (tg_id, name, phone, country, account_age_days, threat_score, status, reason,
@@ -849,8 +786,6 @@ async def ingest_message(payload: IngestMessage):
         contact_id = cur.lastrowid
         cur.execute("SELECT * FROM contacts WHERE id = ?", (contact_id,))
         contact = dict_from_row(cur.fetchone())
-
-    # обновляем последние поля
     contact.update(
         {
             "tg_id": payload.peer_id or contact.get("tg_id"),
@@ -867,8 +802,6 @@ async def ingest_message(payload: IngestMessage):
             "leaves_after_post": int(payload.leaves_after_post),
         }
     )
-
-    # обновляем запись в БД
     cur.execute(
         """
         UPDATE contacts SET
@@ -903,19 +836,12 @@ async def ingest_message(payload: IngestMessage):
         ),
     )
     conn.commit()
-
-    # скоринг
     settings = current_settings()
     threat = calculate_threat(contact, sensitivity=settings.sensitivity)
     contact["threat_score"] = threat["threat_score"]
     contact["status"] = threat["status"]
     contact["reason"] = "; ".join(threat["signals"]) or contact.get("reason")
 
-    # тестовый режим: любое сообщение = угроза
-    if FORCE_ALERT_ON_MESSAGE:
-        contact["status"] = "danger"
-        contact["reason"] = contact.get("reason") or "Тестовое уведомление"
-        contact["threat_score"] = 100
 
     cur.execute(
         """
@@ -925,12 +851,9 @@ async def ingest_message(payload: IngestMessage):
         (contact["threat_score"], contact["status"], contact["reason"], contact_id),
     )
     conn.commit()
-
-    # сохраняем сообщение
     cur.execute("INSERT INTO messages (contact_id, sent_at) VALUES (?, ?)", (contact_id, ts))
     conn.commit()
 
-    # алерт при опасности
     if contact["status"] == "danger":
         await add_threat(contact_id, contact["name"], contact.get("reason") or "Высокий риск")
 
@@ -943,10 +866,122 @@ async def websocket_alerts(ws: WebSocket):
     active_websockets.add(ws)
     try:
         while True:
-            await ws.receive_text()  # keep alive; ignore incoming
+            await ws.receive_text()
     except WebSocketDisconnect:
         active_websockets.discard(ws)
 
 
+def verify_telegram_init_data(init_data: str) -> Optional[Dict]:
+    if not BOT_TOKEN:
+        return {"id": 1, "first_name": "Test User"}
+    try:
+        parsed = urllib.parse.parse_qs(init_data)
+        if 'hash' not in parsed:
+            return None
+        received_hash = parsed['hash'][0]
+        data_check = {k: v[0] if isinstance(v, list) else v 
+                     for k, v in parsed.items() if k != 'hash'}
+        
+        data_check_string = '\n'.join(f"{k}={v}" for k, v in sorted(data_check.items()))
+        secret_key = hmac.new(
+            "WebAppData".encode(),
+            BOT_TOKEN.encode(),
+            hashlib.sha256
+        ).digest()
+        calculated_hash = hmac.new(
+            secret_key,
+            data_check_string.encode(),
+            hashlib.sha256
+        ).hexdigest()
+        if calculated_hash != received_hash:
+            return None
+        if 'auth_date' in data_check:
+            auth_date = int(data_check['auth_date'])
+            if time.time() - auth_date > 86400:
+                return None
+        user_data = {}
+        if 'user' in data_check:
+            user_data = json.loads(data_check['user'])
+        return user_data
+        
+    except Exception as e:
+        print(f"Ошибка проверки initData: {e}")
+        return None
+
+
+@app.post("/api/auth/telegram")
+async def auth_telegram(payload: Dict):
+    init_data = payload.get("init_data", "")
+    if not init_data:
+        raise HTTPException(status_code=400, detail="init_data required")
+    
+    user_data = verify_telegram_init_data(init_data)
+    if not user_data:
+        raise HTTPException(status_code=401, detail="Invalid init_data")
+    cur = conn.cursor()
+    user_id = user_data.get("id")
+    first_name = user_data.get("first_name", "")
+    last_name = user_data.get("last_name", "")
+    username = user_data.get("username", "")
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS users (
+            id INTEGER PRIMARY KEY,
+            tg_id INTEGER UNIQUE,
+            first_name TEXT,
+            last_name TEXT,
+            username TEXT,
+            created_at DATETIME,
+            updated_at DATETIME
+        )
+    """)
+    cur.execute("SELECT id FROM users WHERE tg_id = ?", (user_id,))
+    row = cur.fetchone()
+    
+    if row:
+        user_db_id = row["id"]
+        cur.execute(
+            "UPDATE users SET first_name = ?, last_name = ?, username = ?, updated_at = ? WHERE id = ?",
+            (first_name, last_name, username, datetime.now(), user_db_id)
+        )
+    else:
+        cur.execute(
+            "INSERT INTO users (tg_id, first_name, last_name, username, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (user_id, first_name, last_name, username, datetime.now(), datetime.now())
+        )
+        user_db_id = cur.lastrowid
+    conn.commit()
+    token = jwt.encode(
+        {
+            "user_id": user_db_id,
+            "tg_id": user_id,
+            "exp": int(time.time()) + 86400 * 7  # 7 дней
+        },
+        JWT_SECRET,
+        algorithm="HS256"
+    )
+    
+    return {
+        "token": token,
+        "user": {
+            "id": user_db_id,
+            "tg_id": user_id,
+            "first_name": first_name,
+            "last_name": last_name,
+            "username": username,
+        }
+    }
+
+
 init_db()
+
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(
+        "main:app",
+        host="0.0.0.0",
+        port=8020,
+        reload=True,
+        log_level="info"
+    )
 

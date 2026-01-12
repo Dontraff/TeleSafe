@@ -1,7 +1,11 @@
 package com.telesafe.sentinel.parentcontrol.service
 
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
+import android.Manifest
 import com.google.android.gms.location.*
 import com.telesafe.sentinel.parentcontrol.domain.model.Geofence as GeofenceModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,6 +36,13 @@ class GeofenceManager(private val context: Context) {
      * Добавить геозону для отслеживания
      */
     fun addGeofence(geofence: GeofenceModel, onSuccess: () -> Unit, onError: (Exception) -> Unit) {
+        // Проверяем разрешения
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) 
+            != PackageManager.PERMISSION_GRANTED) {
+            onError(SecurityException("Требуется разрешение ACCESS_FINE_LOCATION"))
+            return
+        }
+        
         val geofenceRequest = Geofence.Builder()
             .setRequestId(geofence.id)
             .setCircularRegion(
@@ -150,17 +161,18 @@ data class GeofenceEvent(
  */
 class GeofenceBroadcastReceiver : android.content.BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val geofencingEvent = GeofencingEvent.fromIntent(intent)
+        val geofencingEvent = GeofencingEvent.fromIntent(intent) ?: return
         if (geofencingEvent.hasError()) {
             return
         }
 
         val geofenceTransition = geofencingEvent.geofenceTransition
-        val triggeringGeofences = geofencingEvent.triggeringGeofences
+        val triggeringGeofences = geofencingEvent.triggeringGeofences ?: return
 
         // Получаем GeofenceManager и обрабатываем событие
         // В реальной реализации нужно использовать Dependency Injection
         // или передавать через Intent
+        // TODO: Реализовать обработку событий геозон
     }
 }
 

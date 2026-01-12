@@ -27,11 +27,17 @@ class NotificationsActivity : AppCompatActivity() {
     
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        binding = ActivityNotificationsBinding.inflate(layoutInflater)
-        setContentView(binding.root)
-        
-        setupUI()
-        loadNotifications()
+        try {
+            binding = ActivityNotificationsBinding.inflate(layoutInflater)
+            setContentView(binding.root)
+            
+            setupUI()
+            loadNotifications()
+        } catch (e: Exception) {
+            android.util.Log.e("NotificationsActivity", "Fatal error in onCreate", e)
+            android.widget.Toast.makeText(this, "Ошибка инициализации: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
+            finish()
+        }
     }
     
     private fun setupUI() {

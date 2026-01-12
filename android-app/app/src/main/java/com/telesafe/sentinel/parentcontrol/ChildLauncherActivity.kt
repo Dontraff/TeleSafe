@@ -11,9 +11,10 @@ import com.telesafe.sentinel.databinding.ActivityChildLauncherBinding
 import com.telesafe.sentinel.parentcontrol.service.AppUsageTrackerService
 import com.telesafe.sentinel.parentcontrol.service.TimeLimitEnforcerService
 import com.telesafe.sentinel.service.ApiService
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.*
+import kotlinx.coroutines.flow.collectLatest
+import android.os.Build
 
 class ChildLauncherActivity : AppCompatActivity() {
     
@@ -37,14 +38,20 @@ class ChildLauncherActivity : AppCompatActivity() {
     
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        binding = ActivityChildLauncherBinding.inflate(layoutInflater)
-        setContentView(binding.root)
-        
-        setupUI()
-        startServices()
-        loadTimeLimit()
-        startTimer()
-        loadBatteryLevel()
+        try {
+            binding = ActivityChildLauncherBinding.inflate(layoutInflater)
+            setContentView(binding.root)
+            
+            setupUI()
+            startServices()
+            loadTimeLimit()
+            startTimer()
+            loadBatteryLevel()
+        } catch (e: Exception) {
+            android.util.Log.e("ChildLauncherActivity", "Fatal error in onCreate", e)
+            android.widget.Toast.makeText(this, "Ошибка инициализации: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
+            finish()
+        }
     }
     
     private fun setupUI() {
@@ -59,7 +66,11 @@ class ChildLauncherActivity : AppCompatActivity() {
     private fun startServices() {
         // Запускаем сервис контроля времени
         val timeLimitIntent = Intent(this, TimeLimitEnforcerService::class.java)
-        startForegroundService(timeLimitIntent)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(timeLimitIntent)
+        } else {
+            startService(timeLimitIntent)
+        }
         bindService(timeLimitIntent, object : android.content.ServiceConnection {
             override fun onServiceConnected(name: android.content.ComponentName?, service: android.os.IBinder?) {
                 val binder = service as TimeLimitEnforcerService.LocalBinder
@@ -74,7 +85,11 @@ class ChildLauncherActivity : AppCompatActivity() {
         
         // Запускаем сервис мониторинга приложений
         val appUsageIntent = Intent(this, AppUsageTrackerService::class.java)
-        startForegroundService(appUsageIntent)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(appUsageIntent)
+        } else {
+            startService(appUsageIntent)
+        }
         bindService(appUsageIntent, object : android.content.ServiceConnection {
             override fun onServiceConnected(name: android.content.ComponentName?, service: android.os.IBinder?) {
                 val binder = service as AppUsageTrackerService.LocalBinder
@@ -159,10 +174,10 @@ class ChildLauncherActivity : AppCompatActivity() {
         val hours = (timeRemainingMinutes / 60).toInt()
         val minutes = (timeRemainingMinutes % 60).toInt()
         
-        binding.tvTimeRemaining.text = String.format("%d:%02d", hours, minutes)
+        binding.tvTimeRemaining.text = String.format(java.util.Locale.getDefault(), "%d:%02d", hours, minutes)
         
         val timeText = when {
-            hours > 0 -> "${hours} ${if (hours == 1) "час" else "часа"} $minutes ${if (minutes == 1) "минута" else "минут"}"
+            hours > 0 -> "$hours ${if (hours == 1) "час" else "часа"} $minutes ${if (minutes == 1) "минута" else "минут"}"
             else -> "$minutes ${if (minutes == 1) "минута" else "минут"}"
         }
         binding.tvTimeRemainingText.text = timeText
@@ -186,7 +201,7 @@ class ChildLauncherActivity : AppCompatActivity() {
                 startTimer()
                 
                 binding.btnRequestTime.text = "✓ Запрос отправлен маме!"
-                binding.btnRequestTime.setBackgroundColor(getColor(R.color.success))
+                binding.btnRequestTime.setBackgroundColor(ContextCompat.getColor(this@ChildLauncherActivity, R.color.success))
                 
                 Toast.makeText(this@ChildLauncherActivity, "Мама одобрила запрос!", Toast.LENGTH_SHORT).show()
             } else {

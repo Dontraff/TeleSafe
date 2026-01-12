@@ -93,7 +93,6 @@ async def main():
             await client.sign_in(phone=phone, code=args.code)
             print("[forwarder] Авторизация по коду завершена")
         except Exception as e:
-            # Если нужен пароль 2FA
             if "password" in str(e).lower() or "two" in str(e).lower():
                 password = input("Введите пароль двухфакторной аутентификации: ").strip()
                 await client.sign_in(password=password)

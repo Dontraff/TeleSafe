@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.os.CountDownTimer
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.telesafe.sentinel.R
 import com.telesafe.sentinel.databinding.ActivityLockScreenBinding
@@ -31,12 +32,18 @@ class LockScreenActivity : AppCompatActivity() {
     
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        binding = ActivityLockScreenBinding.inflate(layoutInflater)
-        setContentView(binding.root)
-        
-        setupUI()
-        updateCurrentTime()
-        startTimeTimer()
+        try {
+            binding = ActivityLockScreenBinding.inflate(layoutInflater)
+            setContentView(binding.root)
+            
+            setupUI()
+            updateCurrentTime()
+            startTimeTimer()
+        } catch (e: Exception) {
+            android.util.Log.e("LockScreenActivity", "Fatal error in onCreate", e)
+            android.widget.Toast.makeText(this, "Ошибка инициализации: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
+            finish()
+        }
     }
     
     private fun setupUI() {
@@ -77,7 +84,7 @@ class LockScreenActivity : AppCompatActivity() {
             if (response != null) {
                 requestSent = true
                 binding.btnRequestUnlock.text = "✓ Запрос отправлен!"
-                binding.btnRequestUnlock.setBackgroundColor(getColor(R.color.success))
+                binding.btnRequestUnlock.setBackgroundColor(ContextCompat.getColor(this@LockScreenActivity, R.color.success))
                 
                 binding.requestSentContainer.visibility = android.view.View.VISIBLE
                 

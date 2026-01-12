@@ -131,8 +131,7 @@
                         android:layout_marginTop="@dimen/spacing_medium"
                         android:visibility="gone"
                         app:cardCornerRadius="8dp"
-                        app:cardBackgroundColor="@color/success"
-                        app:cardBackgroundTint="#1A4CAF50"
+                        app:cardBackgroundColor="#1A4CAF50"
                         app:cardElevation="0dp">
 
                         <TextView

@@ -96,11 +96,19 @@ class ParentControlService : Service() {
 
         // Запускаем отслеживание местоположения
         val locationIntent = Intent(this, LocationTrackingService::class.java)
-        startForegroundService(locationIntent)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(locationIntent)
+        } else {
+            startService(locationIntent)
+        }
 
         // Запускаем мониторинг приложений
         val appUsageIntent = Intent(this, AppUsageTrackerService::class.java)
-        startForegroundService(appUsageIntent)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(appUsageIntent)
+        } else {
+            startService(appUsageIntent)
+        }
 
         _isRunning.value = true
     }

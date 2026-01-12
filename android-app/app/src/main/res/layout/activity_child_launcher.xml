@@ -138,8 +138,12 @@
                                 android:layout_height="wrap_content"
                                 android:orientation="horizontal"
                                 android:gravity="center_vertical"
-                                android:justifyContent="space_between"
                                 android:padding="@dimen/spacing_small">
+                                
+                                <Space
+                                    android:layout_width="0dp"
+                                    android:layout_height="1dp"
+                                    android:layout_weight="1" />
 
                                 <TextView
                                     android:layout_width="wrap_content"
@@ -147,6 +151,11 @@
                                     android:text="Использовано сегодня:"
                                     android:textColor="@color/text_secondary"
                                     android:textSize="@dimen/text_size_small" />
+
+                                <Space
+                                    android:layout_width="0dp"
+                                    android:layout_height="1dp"
+                                    android:layout_weight="1" />
 
                                 <TextView
                                     android:id="@+id/tvUsedToday"

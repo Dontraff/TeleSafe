@@ -1,5 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Базовые стили для исправления ошибок сборки -->
+    <style name="TextAppearance" parent="TextAppearance.AppCompat.Body1">
+        <item name="android:textColor">@color/text_primary</item>
+    </style>
+    
+    <style name="Widget" parent="android:Widget">
+    </style>
+    
+    <!-- Базовый стиль Material Components (пустой контейнер) -->
+    <style name="Widget.MaterialComponents">
+    </style>
+    
+    <!-- Базовый стиль Material3 (пустой контейнер) -->
+    <style name="Widget.Material3">
+    </style>
+    
     <!-- Базовые стили для текста -->
     <style name="TextAppearance.Headline">
         <item name="android:textSize">@dimen/text_size_headline</item>
