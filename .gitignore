@@ -42,9 +42,6 @@ node_modules/
 *~
 telegram-miniapp/node_modules/
 telegram-miniapp/dist/
-android-app/build/
-android-app/.gradle/
-android-app/app/build/
 лендинг/node_modules/
 дизайн/node_modules/
 *.docx
@@ -60,3 +57,102 @@ session_child.session
 !requirements.txt
 *.pdf
 
+# Кеши и временные файлы
+.cache/
+*.cache
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+.mypy_cache/
+.dmypy.json
+dmypy.json
+.pyre/
+.pytype/
+.ruff_cache/
+.vscode-test/
+*.cover
+.hypothesis/
+.pytest_cache/
+*.mo
+*.pot
+*.pyc
+*.pyo
+*.pyd
+__pycache__/
+*.so
+*.egg
+*.egg-info/
+.eggs/
+dist/
+build/
+*.whl
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.project
+.classpath
+.settings/
+*.sublime-project
+*.sublime-workspace
+
+# OS
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+Desktop.ini
+
+# Node.js кеши
+.npm/
+.yarn/
+.pnp/
+.pnp.js
+.yarn/cache
+.yarn/unplugged
+.yarn/build-state.yml
+.yarn/install-state.gz
+.pnp.*
+
+# Vite
+.vite/
+
+# Gradle
+.gradle/
+gradle-app.setting
+!gradle-wrapper.jar
+!gradle-wrapper.properties
+
+# Android
+*.apk
+*.ap_
+*.aab
+local.properties
+proguard/
+*.dex
+*.class
+bin/
+gen/
+out/
+release/
+
+# Дополнительные временные файлы
+*.bak
+*.backup
+*.old
+*.orig
+*.rej
+*~
+.#*
+#*#
+.*.swp
+.*.swo
+*.tmp
+*.temp

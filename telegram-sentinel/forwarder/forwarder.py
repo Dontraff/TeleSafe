@@ -1,6 +1,8 @@
 import argparse
 import asyncio
 import logging
+import sys
+import sqlite3
 from datetime import datetime
 import os
 from pathlib import Path
@@ -8,6 +10,7 @@ from pathlib import Path
 import requests
 from telethon import TelegramClient, events
 from telethon.tl.types import Message
+from telethon.sessions import StringSession
 
 from config import API_ID, API_HASH, PHONE, BACKEND_API, HISTORY_LIMIT
 
@@ -77,13 +80,44 @@ async def main():
 
     assert api_id and api_hash and phone, "Заполните api_id/api_hash/phone"
 
-    session_name = Path(__file__).with_name("session_child").as_posix()
-    client = TelegramClient(session_name, api_id, api_hash)
+    # Пробуем загрузить session_string из БД
+    session_string = None
+    try:
+        root = Path(__file__).resolve().parent.parent
+        db_path = root / "backend" / "database.db"
+        if db_path.exists():
+            conn = sqlite3.connect(db_path)
+            conn.row_factory = sqlite3.Row
+            cur = conn.cursor()
+            cur.execute("SELECT session_string FROM child_config WHERE id = 1")
+            row = cur.fetchone()
+            if row and row["session_string"]:
+                session_string = row["session_string"]
+                log.info("Найдена сохраненная сессия в БД")
+            conn.close()
+    except Exception as e:
+        log.warning(f"Не удалось загрузить сессию из БД: {e}")
+
+    # Используем StringSession если есть, иначе файловую сессию
+    if session_string:
+        session = StringSession(session_string)
+        client = TelegramClient(session, api_id, api_hash)
+        log.info("Использую сессию из БД")
+    else:
+        session_name = Path(__file__).with_name("session_child").as_posix()
+        client = TelegramClient(session_name, api_id, api_hash)
+        log.info("Использую файловую сессию")
+    
     await client.connect()
 
     if args.mode == "request_code":
-        await client.send_code_request(phone)
-        print("[forwarder] Код отправлен на телефон")
+        try:
+            await client.send_code_request(phone)
+            print("[forwarder] Код отправлен на телефон", flush=True)
+        except Exception as e:
+            error_msg = f"[forwarder] Ошибка запроса кода: {str(e)}"
+            print(error_msg, file=sys.stderr, flush=True)
+            raise RuntimeError(error_msg)
         return
 
     if args.mode == "code":

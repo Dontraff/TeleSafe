@@ -161,10 +161,10 @@ def current_settings() -> Settings:
 
 def current_child_config() -> Dict:
     cur = conn.cursor()
-    cur.execute("SELECT api_id, api_hash, phone, history_limit FROM child_config WHERE id = 1")
+    cur.execute("SELECT api_id, api_hash, phone, history_limit, session_string FROM child_config WHERE id = 1")
     row = cur.fetchone()
     if not row:
-        return {"api_id": None, "api_hash": None, "phone": None, "history_limit": 0}
+        return {"api_id": None, "api_hash": None, "phone": None, "history_limit": 0, "session_string": None}
     return dict_from_row(row)
 
 
@@ -366,7 +366,8 @@ def init_db() -> None:
             api_id INTEGER,
             api_hash TEXT,
             phone TEXT,
-            history_limit INTEGER DEFAULT 0
+            history_limit INTEGER DEFAULT 0,
+            session_string TEXT
         );
         """
     )
@@ -394,6 +395,7 @@ def init_db() -> None:
     ensure_column("contacts", "leaves_after_post", "INTEGER DEFAULT 0")
     ensure_column("contacts", "tg_id", "TEXT")
     ensure_column("child_config", "history_limit", "INTEGER DEFAULT 0")
+    ensure_column("child_config", "session_string", "TEXT")
 
 
     cur.execute("SELECT COUNT(*) AS cnt FROM settings")
@@ -407,7 +409,7 @@ def init_db() -> None:
     cur.execute("SELECT COUNT(*) AS cnt FROM child_config")
     if cur.fetchone()["cnt"] == 0:
         cur.execute(
-            "INSERT INTO child_config (id, api_id, api_hash, phone, history_limit) VALUES (1, NULL, NULL, NULL, 0)"
+            "INSERT INTO child_config (id, api_id, api_hash, phone, history_limit, session_string) VALUES (1, NULL, NULL, NULL, 0, NULL)"
         )
         conn.commit()
 
@@ -587,8 +589,45 @@ def start_forwarder(mode: str, code: str | None = None) -> str:
     ]
     if code:
         cmd += ["--code", code]
-    forwarder_proc = subprocess.Popen(cmd, cwd=str(FORWARDER_PATH.parent))
-    return f"started mode={mode}"
+    
+    # Для request_code и code ждем завершения и перехватываем вывод
+    if mode in ["request_code", "code"]:
+        try:
+            result = subprocess.run(
+                cmd,
+                cwd=str(FORWARDER_PATH.parent),
+                capture_output=True,
+                text=True,
+                timeout=60,
+                encoding="utf-8",
+                errors="replace"
+            )
+            # Собираем все сообщения об ошибках
+            all_output = (result.stdout or "") + (result.stderr or "")
+            
+            if result.returncode != 0:
+                error_lines = [line for line in all_output.split('\n') if 'error' in line.lower() or 'exception' in line.lower() or 'failed' in line.lower()]
+                if error_lines:
+                    error_msg = '\n'.join(error_lines[:3])  # Первые 3 строки с ошибками
+                else:
+                    error_msg = all_output.strip() or f"Неизвестная ошибка (код {result.returncode})"
+                raise RuntimeError(error_msg)
+            
+            # Проверяем успешный вывод
+            output = all_output.strip()
+            if "[forwarder] Код отправлен" in output or "Авторизация" in output:
+                return output
+            return output or f"started mode={mode}"
+        except subprocess.TimeoutExpired:
+            raise RuntimeError("Запрос кода превысил время ожидания (60 сек). Проверьте интернет соединение и номер телефона.")
+        except RuntimeError:
+            raise
+        except Exception as e:
+            raise RuntimeError(f"Ошибка запуска forwarder: {str(e)}")
+    else:
+        # Для режима run запускаем в фоне
+        forwarder_proc = subprocess.Popen(cmd, cwd=str(FORWARDER_PATH.parent))
+        return f"started mode={mode}"
 
 
 def forwarder_status() -> Dict:
@@ -652,23 +691,64 @@ async def update_settings(settings: Settings):
 
 @app.get("/api/child/config")
 async def get_child_config():
-    return current_child_config()
+    cfg = current_child_config()
+    # Определяем платформу по текущим ключам (если есть)
+    platform = None
+    if cfg.get("api_id") and cfg.get("api_hash"):
+        for plat, keys in OFFICIAL_KEYS.items():
+            if keys['api_id'] == cfg.get("api_id") and keys['api_hash'] == cfg.get("api_hash"):
+                platform = plat
+                break
+    cfg["platform"] = platform
+    cfg["available_platforms"] = list(OFFICIAL_KEYS.keys())
+    return cfg
 
 
 @app.post("/api/child/config")
 async def set_child_config(payload: Dict):
     cur = conn.cursor()
+    
+    # Если указана платформа, используем ее ключи
+    platform = payload.get("platform")
+    api_id = payload.get("api_id")
+    api_hash = payload.get("api_hash")
+    
+    if platform and platform in OFFICIAL_KEYS:
+        keys = get_keys_for_platform(platform)
+        api_id = keys['api_id']
+        api_hash = keys['api_hash']
+    elif api_id and api_hash:
+        # Используем переданные вручную ключи
+        pass
+    else:
+        # Если ничего не указано, но есть сохраненные ключи - оставляем их
+        cfg = current_child_config()
+        if cfg.get("api_id") and cfg.get("api_hash"):
+            api_id = cfg["api_id"]
+            api_hash = cfg["api_hash"]
+        else:
+            # По умолчанию Android
+            keys = get_keys_for_platform("android")
+            api_id = keys['api_id']
+            api_hash = keys['api_hash']
+    
     cur.execute(
         """
-        INSERT INTO child_config (id, phone, history_limit)
-        VALUES (1, ?, ?)
+        INSERT INTO child_config (id, api_id, api_hash, phone, history_limit, session_string)
+        VALUES (1, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
+            api_id=excluded.api_id,
+            api_hash=excluded.api_hash,
             phone=excluded.phone,
-            history_limit=excluded.history_limit
+            history_limit=excluded.history_limit,
+            session_string=COALESCE(excluded.session_string, child_config.session_string)
         """,
         (
+            api_id,
+            api_hash,
             payload.get("phone"),
             payload.get("history_limit", 0),
+            payload.get("session_string"),
         ),
     )
     conn.commit()
@@ -677,24 +757,38 @@ async def set_child_config(payload: Dict):
 
 @app.post("/api/child/request_code")
 async def child_request_code(request: Request):
-    platform = detect_platform_from_request(request)
-    keys = get_keys_for_platform(platform)
-    
-    # Сохраняем ключи в БД
-    cur = conn.cursor()
-    cur.execute(
-        "UPDATE child_config SET api_id = ?, api_hash = ? WHERE id = 1",
-        (keys['api_id'], keys['api_hash'])
-    )
-    conn.commit()
-    
-    # Проверяем наличие номера телефона
-    cfg = current_child_config()
-    if not cfg.get("phone"):
-        raise HTTPException(status_code=400, detail="Номер телефона не указан. Сначала сохраните настройки.")
-    
-    msg = start_forwarder("request_code")
-    return {"ok": True, "message": msg, "platform": platform}
+    try:
+        cfg = current_child_config()
+        
+        # Используем платформу из конфигурации, если есть, иначе определяем автоматически
+        platform = cfg.get("platform") or detect_platform_from_request(request)
+        if not cfg.get("api_id") or not cfg.get("api_hash"):
+            # Если ключей нет, берем из платформы
+            keys = get_keys_for_platform(platform)
+            cur = conn.cursor()
+            cur.execute(
+                "UPDATE child_config SET api_id = ?, api_hash = ? WHERE id = 1",
+                (keys['api_id'], keys['api_hash'])
+            )
+            conn.commit()
+            cfg = current_child_config()
+        
+        # Проверяем наличие номера телефона
+        if not cfg.get("phone"):
+            raise HTTPException(status_code=400, detail="Номер телефона не указан. Сначала сохраните настройки.")
+        
+        # Проверяем наличие ключей
+        if not cfg.get("api_id") or not cfg.get("api_hash"):
+            raise HTTPException(status_code=400, detail="API ключи не настроены. Сохраните конфигурацию с платформой.")
+        
+        msg = start_forwarder("request_code")
+        return {"ok": True, "message": msg, "platform": platform}
+    except HTTPException:
+        raise
+    except RuntimeError as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Ошибка запроса кода: {str(e)}")
 
 
 @app.post("/api/child/confirm_code")

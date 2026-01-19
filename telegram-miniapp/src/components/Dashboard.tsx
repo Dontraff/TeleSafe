@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { BarChart3, Users, AlertTriangle, Shield } from 'lucide-react'
+import { BarChart3, Users, AlertTriangle, Shield, Smartphone } from 'lucide-react'
 import { api } from '../lib/api'
 import Stats from './Stats'
 import Contacts from './Contacts'
@@ -65,6 +65,13 @@ export default function Dashboard() {
         >
           <Shield className="w-5 h-5 mx-auto mb-1" />
           Настройки
+        </button>
+        <button
+          onClick={() => setActiveTab('session')}
+          className={`flex-1 p-3 text-sm ${activeTab === 'session' ? 'border-b-2 border-blue-500 text-blue-500' : 'text-gray-600'}`}
+        >
+          <Smartphone className="w-5 h-5 mx-auto mb-1" />
+          Сессия
         </button>
       </div>
       <div className="p-4">

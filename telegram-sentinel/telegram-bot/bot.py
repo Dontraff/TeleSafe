@@ -6,7 +6,7 @@ from typing import Dict, List, Optional
 
 import aiohttp
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update, WebAppInfo, MenuButtonWebApp
-from telegram.error import Conflict
+from telegram.error import Conflict, TimedOut, NetworkError
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes
 
 from config import BACKEND_API, BOT_TOKEN, MINI_APP_URL
@@ -141,13 +141,44 @@ def handle_shutdown(signum, frame, app, loop):
 
 
 async def main():
-    app = Application.builder().token(BOT_TOKEN).post_init(post_init).build()
+    # Настройка таймаутов для подключения к Telegram API
+    builder = Application.builder().token(BOT_TOKEN).post_init(post_init)
+    
+    # Увеличиваем таймауты для запросов
+    try:
+        from telegram.request import HTTPXRequest
+        request = HTTPXRequest(connect_timeout=30.0, read_timeout=30.0, write_timeout=30.0)
+        builder = builder.request(request)
+    except Exception as e:
+        logger.warning(f"Не удалось настроить таймауты через HTTPXRequest: {e}")
+    
+    app = builder.build()
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("dashboard", dashboard))
     app.add_handler(CommandHandler("report", report_command))
     app.add_handler(CallbackQueryHandler(handle_callback))
     try:
-        await app.initialize()
+        # Retry логика для инициализации
+        max_retries = 3
+        retry_delay = 5
+        for attempt in range(max_retries):
+            try:
+                logger.info(f"Попытка инициализации бота ({attempt + 1}/{max_retries})...")
+                await app.initialize()
+                logger.info("Бот успешно инициализирован")
+                break
+            except (TimedOut, NetworkError) as e:
+                if attempt < max_retries - 1:
+                    logger.warning(f"Таймаут при инициализации (попытка {attempt + 1}/{max_retries}). Повтор через {retry_delay} сек...")
+                    await asyncio.sleep(retry_delay)
+                else:
+                    logger.error(f"Не удалось инициализировать бота после {max_retries} попыток: {e}")
+                    logger.error("Проверьте интернет-соединение и доступность Telegram API")
+                    return
+            except Exception as e:
+                logger.error(f"Ошибка инициализации бота: {e}")
+                return
+        
         await app.start()
         logger.info("Бот запущен, начинаю polling...")
         async def on_error(update: object, context: ContextTypes.DEFAULT_TYPE):
@@ -155,13 +186,27 @@ async def main():
             if isinstance(err, Conflict):
                 logger.error("409 Conflict: бот уже запущен где-то ещё. Остановите другие экземпляры и перезапустите.")
                 _stop_event.set()
+            elif isinstance(err, (TimedOut, NetworkError)):
+                logger.warning(f"Таймаут/ошибка сети при обработке обновления: {err}")
         app.add_error_handler(on_error)
         updater = app.updater
         if updater:
             try:
-                await updater.start_polling()
+                # Настройка таймаутов через request
+                if hasattr(updater, 'request'):
+                    updater.request.connect_timeout = 30
+                    updater.request.read_timeout = 30
+                    updater.request.write_timeout = 30
+                await updater.start_polling(
+                    poll_interval=1.0,
+                    timeout=20,
+                    bootstrap_retries=3
+                )
             except Conflict:
                 logger.error("409 Conflict: бот уже запущен где-то ещё. Остановите другие экземпляры и перезапустите.")
+                return
+            except (TimedOut, NetworkError) as e:
+                logger.error(f"Ошибка сети при polling: {e}. Проверьте интернет-соединение.")
                 return
         while not _stop_event.is_set():
             await asyncio.sleep(1)
