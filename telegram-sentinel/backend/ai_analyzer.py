@@ -2,6 +2,7 @@ import json
 import os
 from datetime import datetime
 from typing import Dict, Optional
+import re
 
 try:
     from dotenv import load_dotenv
@@ -153,4 +154,148 @@ def get_analyzer(api_key=None) -> SimpleAIAnalyzer:
     elif api_key and api_key != _analyzer.api_key:
         _analyzer.update_key(api_key)
     return _analyzer
+
+
+# -----------------------------
+# MVP: анализ "текста с экрана" под социальную инженерию (Android Accessibility)
+# -----------------------------
+
+_SOCENG_PATTERNS = [
+    # коды/доступ
+    r"\bкод(?: из| из смс| подтверждения)?\b",
+    r"\bсмс[- ]?код\b",
+    r"\bодноразов(ый|ого) код\b",
+    r"\bпарол(ь|я)\b",
+    r"\bpin\b",
+    r"\bcvv\b",
+    r"\bподтверд(и|ите|ить)\b.*\b(вход|операци|перевод)\b",
+    # деньги/переводы
+    r"\bсрочно\b.*\b(перевед|скинь|кинь)\b",
+    r"\bперевед(и|ите|ть)\b.*\b(на карту|по номеру|по телефону)\b",
+    r"\b(номер карты|карта)\b",
+    r"\b(счет|счёт)\b",
+    r"\bкомисси(я|и)\b",
+    # "я из банка/службы"
+    r"\b(служба безопасности|сб банка|безопасност[ьи])\b",
+    r"\b(я из банка|сотрудник банка|поддержка банка)\b",
+    r"\bполици(я|и)\b",
+    r"\bфсб\b",
+    # семейная срочность/шантаж
+    r"\b(мама|папа|сын|дочка)\b.*\b(авари(я|и)|больниц(а|е)|задержал(и|а)|попал(а|и))\b",
+    r"\bне говори никому\b",
+    # удалённый доступ
+    r"\b(anydesk|teamviewer|удал[её]нн(ый|ого) доступ)\b",
+]
+
+
+def _normalize_text(text: str) -> str:
+    t = (text or "").lower()
+    t = t.replace("ё", "е")
+    # схлопываем пробелы/переносы
+    t = re.sub(r"\s+", " ", t).strip()
+    return t
+
+
+def _rule_based_soceng(text: str) -> Dict:
+    t = _normalize_text(text)
+    score = 0.0
+    signals = []
+    debug = {"normalized_preview": t[:200]}
+
+    # 4-8 цифр (часто коды)
+    has_code_digits = bool(re.search(r"\d{4,8}", t))
+    debug["has_code_digits"] = has_code_digits
+    debug["has_word_kod"] = ("код" in t)
+    debug["has_word_sms"] = ("смс" in t)
+    if has_code_digits and ("код" in t or "парол" in t or "смс" in t):
+        score += 0.55
+        signals.append("похоже на код/пароль (4-8 цифр)")
+
+    # номера карт (16 цифр)
+    has_card = bool(re.search(r"(?:\d{4}[ -]?){3}\d{4}", t))
+    debug["has_card"] = has_card
+    if has_card:
+        score += 0.35
+        signals.append("похоже на номер карты (16 цифр)")
+
+    # триггерные паттерны
+    hits = []
+    for p in _SOCENG_PATTERNS:
+        if re.search(p, t):
+            hits.append(p)
+    debug["hit_count"] = len(hits)
+    if hits:
+        score += min(0.6, 0.15 * len(hits))
+        signals.append(f"триггеры: {len(hits)}")
+
+    score = float(min(score, 1.0))
+    return {"score": score, "signals": signals, "hits": hits, "debug": debug}
+
+
+def analyze_screen_text(text: str) -> Dict:
+    """
+    Возвращает:
+      - risk_score: 0..1
+      - category: строка
+      - reason: короткая причина
+      - raw: опционально (если AI)
+    """
+    rb_info = _rule_based_soceng(text)
+    rb = float(rb_info["score"])
+
+    # Пытаемся подключить OpenAI если ключ есть (тот же клиент/логика)
+    api_key = os.getenv("OPENAI_API_KEY")
+    analyzer = None
+    if api_key and OPENAI_AVAILABLE:
+        try:
+            analyzer = get_analyzer(api_key=api_key)
+        except Exception:
+            analyzer = None
+
+    if analyzer and getattr(analyzer, "client", None):
+        # короткий промпт-классификатор именно под социнженерию
+        prompt = f"""Ты — классификатор мошенничества и социальной инженерии в чатах/приложениях на русском.
+Тебе дан текст (вырезка экрана). Определи риск, что это попытка украсть деньги/доступ (коды, пароли, переводы).
+Верни ТОЛЬКО JSON:
+{{
+  "risk_score": число 0..1,
+  "category": "normal|social_engineering|bank_fraud|tech_support_scam|urgent_family_scam",
+  "reason": "коротко по-русски"
+}}
+Текст: {json.dumps(text[:2000], ensure_ascii=False)}"""
+        try:
+            response = analyzer.client.chat.completions.create(
+                model="gpt-4o-mini",
+                messages=[{"role": "user", "content": prompt}],
+                max_tokens=200,
+                temperature=0.2,
+                response_format={"type": "json_object"},
+            )
+            parsed = json.loads(response.choices[0].message.content.strip())
+            ml = float(parsed.get("risk_score", 0.0))
+            ml = max(0.0, min(1.0, ml))
+            # гибрид: rule-based как "страховка"
+            final_score = max(rb, 0.7 * ml + 0.3 * rb)
+            return {
+                "risk_score": float(final_score),
+                "category": parsed.get("category", "social_engineering" if final_score >= 0.6 else "normal"),
+                "reason": parsed.get("reason", "ai"),
+                "raw": {"ml": parsed, "rb": rb_info},
+            }
+        except Exception as e:
+            # fallback
+            return {
+                "risk_score": rb,
+                "category": "social_engineering" if rb >= 0.6 else "normal",
+                "reason": f"rule_based_fallback (ai_error: {e.__class__.__name__})",
+                "raw": {"rb": rb_info},
+            }
+
+    # только rule-based
+    return {
+        "risk_score": rb,
+        "category": "social_engineering" if rb >= 0.6 else "normal",
+        "reason": "rule_based",
+        "raw": {"rb": rb_info},
+    }
 

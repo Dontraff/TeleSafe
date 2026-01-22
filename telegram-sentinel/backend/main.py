@@ -20,11 +20,13 @@ import time
 import jwt
 
 try:
-    from ai_analyzer import get_analyzer
+    # Используем локальный backend.ai_analyzer (а не корневой)
+    from .ai_analyzer import get_analyzer, analyze_screen_text
     AI_AVAILABLE = True
 except ImportError:
     AI_AVAILABLE = False
     get_analyzer = None
+    analyze_screen_text = None
 DB_PATH = "database.db"
 SUSPICIOUS_WORDS = ["crypto", "bitcoin", "scheme", "free", "airdrop", "1xbet", "btc", "usdt", "бесплатно"]
 DANGEROUS_EXTS = [".apk", ".exe", ".bat"]
@@ -76,6 +78,11 @@ app.add_middleware(
 conn = sqlite3.connect(DB_PATH, check_same_thread=False)
 conn.row_factory = sqlite3.Row
 
+# --- very simple in-memory rate limit for /analyze_text (MVP) ---
+_RL_BUCKET: Dict[str, List[float]] = {}  # key -> timestamps
+_RL_WINDOW_SEC = int(os.getenv("ANALYZE_RL_WINDOW_SEC", "30"))
+_RL_MAX_REQ = int(os.getenv("ANALYZE_RL_MAX_REQ", "60"))
+
 
 class Settings(BaseModel):
     monitoring_enabled: bool = True
@@ -98,6 +105,18 @@ class IngestMessage(BaseModel):
     first_message_ad: bool = False
     leaves_after_post: bool = False
     common_chats: int | None = None
+
+
+class AnalyzeTextRequest(BaseModel):
+    text: str
+    package_name: str | None = None
+
+
+class AnalyzeTextResponse(BaseModel):
+    risk_score: float
+    category: str
+    reason: str
+    raw: Dict | None = None
 
 
 active_websockets: Set[WebSocket] = set()
@@ -669,6 +688,57 @@ async def ai_status():
         status["message"] = f"Ошибка инициализации: {str(e)}"
     
     return status
+
+
+@app.get("/health")
+async def health():
+    return {"ok": True, "service": "telesafe-backend", "time": datetime.now().isoformat()}
+
+
+def _client_key_from_request(request: Request) -> str:
+    # best-effort: если стоит reverse proxy, возьми первый IP из X-Forwarded-For
+    xff = request.headers.get("x-forwarded-for", "").strip()
+    if xff:
+        return xff.split(",")[0].strip()
+    if request.client and request.client.host:
+        return request.client.host
+    return "anon"
+
+
+@app.post("/analyze_text", response_model=AnalyzeTextResponse)
+async def analyze_text(req: AnalyzeTextRequest, request: Request):
+    """
+    MVP endpoint для Android AccessibilityService:
+    принимает текст "с экрана" и возвращает risk_score (0..1) + category + reason.
+    """
+    text = (req.text or "").strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="text is required")
+
+    # rate limit по IP (best-effort)
+    client_key = _client_key_from_request(request)
+
+    now = time.time()
+    bucket = _RL_BUCKET.get(client_key, [])
+    bucket = [ts for ts in bucket if now - ts <= _RL_WINDOW_SEC]
+    if len(bucket) >= _RL_MAX_REQ:
+        raise HTTPException(status_code=429, detail="rate limit exceeded")
+    bucket.append(now)
+    _RL_BUCKET[client_key] = bucket
+
+    if not analyze_screen_text:
+        raise HTTPException(status_code=500, detail="analyzer not available (missing analyze_screen_text)")
+
+    result = analyze_screen_text(text)
+
+    # В проде лучше не отдавать raw; оставим только при ANALYZE_DEBUG=1
+    debug_enabled = os.getenv("ANALYZE_DEBUG", "0") == "1"
+    return AnalyzeTextResponse(
+        risk_score=float(result.get("risk_score", 0.0)),
+        category=str(result.get("category", "unknown")),
+        reason=str(result.get("reason", "")),
+        raw=(result.get("raw") if debug_enabled else None),
+    )
 
 
 @app.post("/api/settings")
