@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">TeleSafe Guard</string>
+    <string name="accessibility_service_description">
+        TeleSafe анализирует содержимое экрана с помощью специальных возможностей и предупреждает о возможной социальной инженерии.
+    </string>
+</resources>
+
