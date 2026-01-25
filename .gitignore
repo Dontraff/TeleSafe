@@ -22,6 +22,7 @@ MANIFEST
 *.db
 *.sqlite
 *.sqlite3
+*.hprof
 .env
 .venv
 env/

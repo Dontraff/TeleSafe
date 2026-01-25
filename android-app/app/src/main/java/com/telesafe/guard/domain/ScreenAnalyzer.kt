@@ -32,8 +32,22 @@ class ScreenAnalyzer(
         // Обновляем контекст: небольшой буфер последних строк
         val contextText = updateAndGetContext(text)
 
-        // Лёгкий rule-based фильтр: дергаем нейросеть только если есть триггеры
-        if (!looksSuspicious(contextText)) return
+        // Лёгкий rule-based фильтр: выходим, если явно безопасно
+        val ruleBased = ruleBasedRisk(contextText)
+        if (ruleBased.score <= 0f) return
+
+        // Если локальной модели нет, используем rule-based как fallback
+        if (classifier == null) {
+            val risk = RiskResult(
+                riskScore = ruleBased.score,
+                category = "social_engineering",
+                reason = ruleBased.reason
+            )
+            if (risk.riskScore >= riskThreshold) {
+                notificationHelper.showRiskNotification(packageName, risk)
+            }
+            return
+        }
 
         val pred = withContext(Dispatchers.Default) {
             // Ограничим длину, чтобы не кормить модель огромным текстом
@@ -42,8 +56,8 @@ class ScreenAnalyzer(
             } else {
                 contextText
             }
-            classifier?.predict(trimmed)
-        } ?: return
+            classifier.predict(trimmed)
+        }
 
         // ВАЖНО: id->label должен совпадать с LABELS в train_soceng_bert.py
         // 0 normal
@@ -82,10 +96,14 @@ class ScreenAnalyzer(
         return recentBuffer.joinToString(separator = "\n")
     }
 
-    private fun looksSuspicious(text: String): Boolean {
+    private data class RuleBasedResult(
+        val score: Float,
+        val reason: String
+    )
+
+    private fun ruleBasedRisk(text: String): RuleBasedResult {
         val t = text.lowercase()
 
-        // Ключевые слова/паттерны для быстрого отсечения "нормального" чата
         val keywords = listOf(
             "код из смс",
             "смс-код",
@@ -102,15 +120,27 @@ class ScreenAnalyzer(
             "anydesk",
             "teamviewer"
         )
-        if (keywords.any { it in t }) return true
 
-        // Есть ли "код" + 4-8 цифр рядом (очень грубо, но быстро)
+        val hits = keywords.filter { it in t }
         val hasKod = "код" in t || "смс" in t
         val hasDigits = Regex("\\d{4,8}").containsMatchIn(t)
-        if (hasKod && hasDigits) return true
 
-        // По умолчанию считаем безопасным и не грузим модель
-        return false
+        var score = 0f
+        val reasons = mutableListOf<String>()
+
+        if (hits.isNotEmpty()) {
+            score += (0.15f * hits.size).coerceAtMost(0.6f)
+            reasons.add("ключевые слова: ${hits.take(4).joinToString(", ")}")
+        }
+        if (hasKod && hasDigits) {
+            score = maxOf(score, 0.7f)
+            reasons.add("код + 4-8 цифр")
+        }
+
+        if (score <= 0f) {
+            return RuleBasedResult(0f, "rule_based:none")
+        }
+        return RuleBasedResult(score.coerceIn(0f, 1f), "rule_based:${reasons.joinToString("; ")}")
     }
 }
 
